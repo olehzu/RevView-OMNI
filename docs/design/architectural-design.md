@@ -305,6 +305,14 @@ _Due: Checkpoint 3. [Filled in once your pipeline exists, after week 11. Three t
 
 _Section 4.4 of [vision and scope](../requirements/vision-and-scope.md) says who can operate the system and where its users are. Cite it; this section says how the deployment meets it.]_
 
+### Open deployment question
+
+**Status:** Open; settle by Checkpoint 3. **Owner:** Ethan Nguyen, tracking the answer with the team. Client questions go through Francisco Lugo Gonzales to Sumalee Rodolph and AppliedAvionics IT, following the [team contract](../team-contract.md#2-communication).
+
+Where will the application and PostgreSQL run in staging and production, under whose account and budget, and what happens if student credits expire? Who owns access and operations after December and after May? What will staging be, what data may each environment hold, who owns backups and recovery, and how will a checked release reach each environment and be rolled back?
+
+Hosting and operating constraints remain unanswered in [OI-18](../requirements/OPEN-ISSUES.md#open); post-handoff maintainability is also tracked in OI-26. Ethan will record the confirmed answers here and update those issues, without assuming a provider, cost, or production access. This question follows [CI/CD section 4.10](https://washingtonwei.github.io/cosc-40943/modules/ci-cd/#410-where-will-your-project-run); it does not select or provision a deployment environment.
+
 ## 8. Crosscutting Concepts
 
 _[arc42 leaves this section an open list of concepts. This template fixes its first entry, 8.1 Security, because Checkpoint 1 asks for the trust boundary; 8.2 holds every other concept.]_
@@ -348,11 +356,11 @@ _One short subsection each: the rule in one sentence, why, and the file that sho
 | _Auditing_ | _Who changed what, and when?_ | _The first "who did this?"_ |
 | _Testing_ | _Which kinds of test, at which layer, with what data?_ | _The first pull request_ |
 
-**8.2.1 Error handling.** Every application failure is translated once at the trust boundary into a stable error code and safe message, while integration failures retain the name of the unavailable source; this prevents exception details from leaking and lets every screen handle failures consistently. An unavailable Jira, SVN, or Jenkins result is reported as unavailable, never as empty or passing (`SI-jira-read`, `SI-svn-read`, `SI-jenkins-read`). Shown in: [`backend/app/errors.py`](../../backend/app/errors.py).
+**8.2.1 Error handling.** Every application failure is translated once at the trust boundary into a stable error code and safe message, while integration failures retain the name of the unavailable source; this prevents exception details from leaking and lets every screen handle failures consistently. An unavailable Jira, SVN, or Jenkins result is reported as unavailable, never as empty or passing (`SI-jira-read`, `SI-svn-read`, `SI-jenkins-read`). Shown in: [`backend/app/errors.py`](../../backend/app/errors.py), [`frontend/src/api.ts`](../../frontend/src/api.ts), and [`frontend/src/errors.ts`](../../frontend/src/errors.ts).
 
 **8.2.2 Time and time zones.** Persist timestamps in UTC, display them in one configured organization time zone, and obtain current time through a replaceable clock; this keeps audit ordering deterministic and tests independent of a developer's machine. Shown in: not yet implemented.
 
-**8.2.3 API conventions.** Browser-to-application APIs use versioned JSON resources and one success/error envelope, with nouns representing review resources and HTTP methods representing actions; this prevents each use case area from inventing an incompatible interface. The envelope is `{"data": …}` on success and `{"error": {"code", "message", "source"}}` on failure, where `code` is a stable upper-case identifier and `source` names the unavailable external system when there is one (section 8.2.1); first used by [`design/rev.md`](rev.md). Shown in: [`backend/app/errors.py`](../../backend/app/errors.py) and [`backend/app/rev/router.py`](../../backend/app/rev/router.py).
+**8.2.3 API conventions.** Browser-to-application APIs use versioned JSON resources and one success/error envelope, with nouns representing review resources and HTTP methods representing actions; this prevents each use case area from inventing an incompatible interface. The envelope is `{"data": …}` on success and `{"error": {"code", "message", "source"}}` on failure, where `code` is a stable upper-case identifier and `source` names the unavailable external system when there is one (section 8.2.1); first used by [`design/rev.md`](rev.md). Shown in: [`backend/app/errors.py`](../../backend/app/errors.py), [`backend/app/rev/router.py`](../../backend/app/rev/router.py), [`frontend/src/api.ts`](../../frontend/src/api.ts), and [`frontend/src/errors.ts`](../../frontend/src/errors.ts).
 
 **8.2.4 Code conventions.** Organize application code by the use case areas in section 5.2 and require external tools to be reached through adapter interfaces in the Integration Gateway; this keeps production-only details out of workflow logic. Shown in: [`backend/app/rev/`](../../backend/app/rev/) and [`backend/app/integration/`](../../backend/app/integration/).
 
@@ -360,13 +368,45 @@ _One short subsection each: the rule in one sentence, why, and the file that sho
 
 **8.2.6 Configuration and secrets.** Load environment-specific endpoints, feature settings, and secret references at startup, reject missing required settings, and never commit credential values; this supports sandbox/production separation and one-maintainer operation (`CO-sandbox-development`, `SEC-no-production-credentials-in-development`, `CO-public-repository`). Shown in: not yet implemented.
 
-**8.2.7 Logging.** Emit structured operational logs with request and review correlation identifiers, but never log credentials, tokens, source or diff content, or exported artifacts; this supports diagnosis without creating a second evidence leak. Shown in: not yet implemented.
+**8.2.7 Logging.** Emit structured operational logs with request and review correlation identifiers, but never log credentials, tokens, source or diff content, or exported artifacts; this supports diagnosis without creating a second evidence leak. Every request is logged once with a generated request id (returned as `X-Request-ID`), method, path without the query string, status, and duration; assembly adds the review id. Logs go to the Application's console (`TD-logs-console-only`), and request counts by status are exposed at `GET /api/v1/metrics` (`TD-metrics-in-memory`). Shown in: [`backend/app/observability.py`](../../backend/app/observability.py).
 
 **8.2.8 Persistence and concurrency.** Complete each workflow state change in one application transaction and reject an update based on a stale review version; this prevents two participants from silently overwriting review state. Shown in: not yet implemented.
 
 **8.2.9 Auditing.** Record the authenticated actor, action, review identifier, result, and UTC time for every assignment, readiness, assessment, finding, export, and closure transition; this preserves who changed what without placing sensitive artifact content in the audit event (`FR-AUDIT-action-log`). Shown in: not yet implemented.
 
 **8.2.10 Testing.** Test workflow rules against synthetic data, contract-test each external adapter against its sandbox, and keep production validation with AppliedAvionics personnel; this respects the production-access constraint while exposing interface mismatches early (`CO-sandbox-development`, `INT-sandbox-tool-integration`). Shown in: not yet implemented.
+
+### 8.2.11 Static analysis
+
+The pull request gate runs formatting, lint, and type checks before tests and the production build. The tools are the team's choices adopted in [PR #38](https://github.com/olehzu/RevView-OMNI/pull/38); they run locally and on GitHub's Linux runner without a separate analysis service. Keeping the gate in the existing Python/TypeScript toolchains supports `MNT-single-maintainer`. It catches mechanical defects; passing it does not establish use-case correctness.
+
+| Tool | Why it was chosen | Command and working directory |
+|---|---|---|
+| Ruff formatter | Gives Python one consistent format, checked without modifying files. | `ruff format --check .`, from `backend/` |
+| Ruff linter | Catches Python bug patterns such as undefined names and unused imports. | `ruff check .`, from `backend/` |
+| mypy | Checks Python type consistency before runtime. | `mypy app tests`, from `backend/` |
+| Prettier | Applies one frontend formatting policy; the gate checks it without writing changes. | `npm run format:check`, from `frontend/` |
+| oxlint | Checks frontend bug patterns and treats warnings as failures. | `npm run lint`, from `frontend/` |
+| TypeScript compiler | Checks TypeScript and React types; also owns unused-variable reporting. | `npm run typecheck`, from `frontend/` |
+
+The team rejected ESLint for this setup because its proposed TypeScript integration did not support the project's compiler version, and rejected Biome as less familiar for handoff (PR #38). oxlint's overlapping `no-unused-vars` rule is disabled in [frontend/.oxlintrc.json](../../frontend/.oxlintrc.json); PR #38 records the reason: TypeScript remains responsible for that check.
+
+**Gate commands.** With the approved dependencies installed and the backend environment active, run these command sequences from the repository root. Each chain stops at its first failure; both must succeed.
+
+```bash
+(cd backend && ruff format --check . && ruff check . && mypy app tests && pytest)
+(cd frontend && npm run format:check && npm run lint && npm run typecheck && npm test && npm run build)
+```
+
+The commands match [the pull request workflow](../../.github/workflows/pull-request.yml) and [README checks](../../README.md#checks-before-pushing). Backend checks use Python 3.13 in CI; frontend checks use Node.js 24. The gate runs in checking mode, with no automatic fixes or `continue-on-error`. The `backend` and `frontend` jobs are required by the active Protect main ruleset.
+
+**Settling a finding.** Read the rule, location, and affected behavior before changing code. Fix real defects and rerun the same check. A false-positive suppression must be narrow, carry a written reason beside the code or configuration, and receive teammate review. A project-wide rule change needs a reason beside its configuration and an explicit explanation in the PR. Formatting changes belong in a separate commit. Never weaken a check to make it pass without saying so in the pull request.
+
+No analyzer baseline is configured. If the team later introduces one for existing findings, record its counts and debt in section 11; a baseline only shrinks and must not absorb a new finding to make a PR pass. Dependency upgrades are reviewed separately with findings compared before and after.
+
+**Observed gate failure.** [Demo PR #39](https://github.com/olehzu/RevView-OMNI/pull/39), commit `a23f8e8`, deliberately references an undefined `gate_demo_status` in the health response. In [the backend job](https://github.com/olehzu/RevView-OMNI/actions/runs/42266990876/job/128061366391), formatting passed, Ruff reported `F821` at `app/main.py:9:23` and exited 1, and later backend checks were skipped. The frontend passed. GitHub reported the PR as merge-blocked, and the ruleset requires the failed backend check. Keep that PR unmerged for the studio demonstration.
+
+Shown in: [backend/pyproject.toml](../../backend/pyproject.toml), [frontend/package.json](../../frontend/package.json), [frontend/.oxlintrc.json](../../frontend/.oxlintrc.json), and [the workflow](../../.github/workflows/pull-request.yml).
 
 ## 9. Architecture Decisions
 
@@ -435,6 +475,8 @@ _A risk written as a category ("security", "performance") is not a risk. Write t
 | `RISK-sandbox-integration-unproven` | Risk | The sandbox Jira, SVN, and Jenkins are not set up yet, and nobody on the team has called any of their interfaces. If one is missing, unstable, or returns data in a different shape than the adapters assume, `UC-REV-assemble-materials` cannot produce a complete package, and the Integration Gateway adapters need redesigning after the workflow code is built on them. | Build the proving slice against the sandbox before any other use case; contract-test each adapter against its sandbox (section 8.2.10); report unavailable evidence explicitly rather than as empty (section 8.2.1). | `RI-integration-failure`, `SI-jira-read`, `SI-svn-read`, `SI-jenkins-read`, `DE-sandbox-self-hosted-svn-jenkins`, `OI-11` |
 | `RISK-svn-from-python` | Risk | SVN's native API is C. If the Python bindings cannot list changed files, look up revisions, and generate diffs reliably, the SVN adapter in the Application cannot meet `SI-svn-read` under `CO-backend-language`, and the stack decision would have to be reopened. | In the first days of the proving slice, spike all three operations from Python against the sandbox SVN; if the bindings fall short, try the SVN command-line client wrapped inside the adapter; if both fail, tell Sumalee, who said the stack can change. | `CO-backend-language`, `SI-svn-read`, `OI-22` |
 | `RISK-identity-protocol-unknown` | Risk | AppliedAvionics has a sign-on mechanism, but which one and over what protocol is unknown. Until it is, the Identity component cannot be built for real, and `SEC-authenticated-access` cannot be verified against the system users will actually sign on with. | Keep authentication behind the Identity component's interface and develop against a sandbox identity stub; ask AppliedAvionics IT through Sumalee for the mechanism and protocol. | `SEC-authenticated-access`, `SI-identity-provider`, `DE-identity-interface`, `OI-21`, `OI-23` |
+| `TD-logs-console-only` | Debt | Logs go only to the console of the process running the Application. Nothing keeps, searches, or alerts on them, so a failure is found only if someone was watching that console, and its lines are lost when the process stops. There is no hosted deployment yet (`KD-deployment-shape`). | When the Application is deployed, send the console stream to the host's log collection and keep it as the client's policy allows (`OI-24`); the format and request ids already support searching by id. | Section 8.2.7, `KD-deployment-shape` |
+| `TD-metrics-in-memory` | Debt | `GET /api/v1/metrics` counts requests by status in memory only: the counts reset when the Application restarts, keep no history or latency, and nothing alerts on them, so they show the current run, not a trend. | Add durations and a history, or an endpoint a monitoring tool can scrape, once the deployment and the client's monitoring are known; a monitoring library is a dependency a person must confirm first. | Section 8.2.7, `OI-18` |
 
 ## 12. Glossary
 
