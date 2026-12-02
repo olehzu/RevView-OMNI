@@ -42,9 +42,9 @@ _Requirements cited from elsewhere keep their own identifiers: `UC-*` from [use-
 | 2026-09-25 | 0.1 | Updated section 1 to match the filled-in vision-and-scope.md sections 2 through 4 | Oleh Zubariev |
 | 2026-10-02 | 0.2 | Added identifiers for the C4 context, containers, and external-system interfaces | Ralph Castilleja |
 | 2026-10-04 | 0.3 | Filled in sections 2 through 11; merged with the section 2.5, 8.3, 8.5, and 9.3 content from PR #16 | Oleh Zubariev |
-| 2026-10-07 | 0.1 | Filled in section 8.2 (hardware interfaces) | Valerie Valles |
 | 2026-10-16 | 0.4 | Applied the 2026-10-09 client interview answers (`OI-1`, `OI-5`, `OI-13`, `OI-15`, `OI-16`, `OI-17`, `OI-19`, `OI-20`, `OI-21`); adopted the client's suggested tech stack in section 2.4; raised `OI-24` through `OI-28` for what is still assumed | Oleh Zubariev |
 | 2026-11-16 | 0.5 | Apply the 2026-11-06 package organization (issue #45); preserve remaining client questions | Ralph Castilleja |
+| 2026-12-01 | 0.6 | Filled in section 8.2 (hardware interfaces); folded the hardware-authentication question into `OI-23`; spelled the client AppliedAvionics | Valerie Valles |
 
 ---
 
