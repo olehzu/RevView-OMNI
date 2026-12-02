@@ -100,14 +100,14 @@ The export use case below is a proposed elaboration of `FR-EXPORT-legacy-format`
 **UC ID and Name:** `UC-REV-create-review`: Create a review package
 **Created By:** Cong Le
 **Date Created:** 2026-09-25
-**Primary Actor:** author
-**Secondary Actors:** reviewer, moderator
-**Trigger:** The author chooses to start a formal review for a software change.
-**Description:** The author creates a review package for a specific change, selects the affected Platforms, and begins the review-preparation workflow.
+**Primary Actor:** Author
+**Secondary Actors:** Reviewer, Moderator, Jira
+**Trigger:** The Author chooses to start a formal review for a software change.
+**Description:** The Author creates a review package for a specific change, selects the affected Platforms, and begins the review-preparation workflow.
 
 **Preconditions:**
 
-- PRE-1. The author is authenticated and authorized to create review packages for the selected project or platform.
+- PRE-1. The Author is authenticated and authorized to create review packages for the selected project or platform.
 - PRE-2. A Jira ticket or equivalent change record exists for the software change under review.
 - PRE-3. The Platform choices and Review Checklist template have been defined in the system configuration or review template.
 
@@ -118,22 +118,26 @@ The export use case below is a proposed elaboration of `FR-EXPORT-legacy-format`
 
 **Main Success Scenario:**
 
-1. The author selects the software change to review and chooses the project or work item from Jira.
+1. The Author sees Jira Ticket tiles on the dashboard, selects a ticket tile, and presses **Review**.
 2. The system displays the Platform choices (shared, alpha, beta) and the Review Checklist template for the review scope.
-3. The author selects the affected Platforms and confirms the review metadata.
+3. The Author selects the affected Platforms and confirms the review metadata.
 4. The system creates one Review Record for the package and assigns a unique review identifier.
 5. The system begins collection of ticket data, affected files, repository references, and relevant diff information.
-6. The system stores the review state as “In preparation” and displays the package to the author.
+6. The system stores the review state as “In preparation” and displays the package to the Author.
 7. Use case ends.
 
 **Extensions:**
 
 - **1a. The change record is missing or incomplete:**
     - 1a1. The system identifies the missing Jira ticket or description.
-    - 1a2. The author corrects the change reference and returns to step 1.
-- **3a. The author chooses a Platform not supported by the configuration:**
+    - 1a2. The Author corrects the change reference and returns to step 1.
+- **1b. Jira is unavailable:**
+    - 1b1. The dashboard reports that Jira is unavailable and offers **Enter Manually**.
+    - 1b2. The Author chooses **Enter Manually** and supplies the ticket key and change description.
+    - 1b3. The system identifies the change context as manually entered, records Jira evidence as unavailable, and resumes at step 2.
+- **3a. The Author chooses a Platform not supported by the configuration:**
     - 3a1. The system rejects the invalid selection and lists valid options.
-    - 3a2. The author chooses a valid combination and resumes at step 3.
+    - 3a2. The Author chooses a valid combination and resumes at step 3.
 
 **Priority:** High
 **Frequency of Use:** Frequent; each review begins with this flow.
@@ -145,10 +149,10 @@ The export use case below is a proposed elaboration of `FR-EXPORT-legacy-format`
 |---|---|---|---|---|
 | review_id | String | Required; unique within project | Author and reviewer access only | Review record |
 | platforms | Array[String] | Required; affected Platforms drawn from shared, alpha, beta | Restricted to approved engineering groups | Platform |
-| project_ticket | String | Required; link to the work item | Access limited to project participants | Jira ticket |
+| project_ticket | String | Required; Jira Ticket key selected on the dashboard or entered manually | Access limited to project participants | Jira ticket |
 
 **Related Use Cases:** `UC-REV-assemble-materials`: Assemble review materials.
-**Assumptions:** The underlying Jira data source is available for the selected work item.
+**Source:** [2026-11-13 client prototype walkthrough](client-meeting/client-interview-2026-11-13.md#6-what-already-works).
 **Open Issues:** The file-to-Platform rule (`OI-32`), checklist template delivery (`OI-44`), and meaning of review section (`OI-45`) remain open.
 
 ---
@@ -514,67 +518,69 @@ The export use case below is a proposed elaboration of `FR-EXPORT-legacy-format`
 
 ---
 
-### `UC-CLS-export-review-artifacts`: Export review records and checklists
+### `UC-CLS-export-review-artifacts`: Export review artifacts to SVN
 
-**UC ID and Name:** `UC-CLS-export-review-artifacts`: Export review records and checklists
+**UC ID and Name:** `UC-CLS-export-review-artifacts`: Export review artifacts to SVN
 **Created By:** Ralph Castilleja (proposed revision)
 **Date Created:** 2026-09-28
-**Primary Actor:** Author (provisional; confirm which roles may export)
-**Secondary Actors:** Reviewer, moderator
-**Trigger:** An authorized participant requests a copy of an existing review's record or checklist in the organization's current format.
-**Description:** The participant obtains a review record or checklist populated from RevView/OMNI so the existing review and audit process can continue using its established files. The client explicitly requested that these artifacts remain exportable in the same Excel/CSV formats used today (see [September 9 client meeting notes](client-meeting/client-interview-2026-09-09.md), section 6); the exact templates have not yet been supplied.
+**Primary Actor:** Author (provisional; see `OI-48`)
+**Secondary Actors:** Reviewer, Moderator, SVN
+**Trigger:** An authorized participant requests an export from an existing review package.
+**Description:** The system generates Sumalee's Excel Review Checklist and Word Review Record from the established templates and commits both documents with the corresponding Diff files to SVN.
 
 **Preconditions:**
 
-- PRE-1. A review package exists and the participant can access it.
-- PRE-2. The requested review record or checklist is available for that review.
+- PRE-1. An eligible review package exists and the participant is authorized to export it.
+- PRE-2. The review package identifies the ticket and contains the Diff files for the change under review.
 
 **Postconditions:**
 
-- POST-1. The participant receives the selected export containing the information stored for that review at the time of the request.
-- POST-2. The review package and its recorded assessments are not changed by the export.
-- POST-3. The export outcome is recorded with the authenticated actor, action, review identifier, result, and UTC time, without sensitive artifact content, as required by [architecture section 8.2.9](../design/architectural-design.md#82-other-concepts).
+- POST-1. The Excel Review Checklist, Word Review Record, and corresponding Diff files are committed together to `reviews/<ticket>/` in SVN, where `<ticket>` is the ticket key.
+- POST-2. The export preserves the review state and its recorded assessments.
+- POST-3. The system audits the export outcome with the authenticated actor, action, review identifier, result, and UTC time, excluding sensitive artifact content, per [architecture section 8.2.9](../design/architectural-design.md#82-other-concepts).
 
 **Main Success Scenario:**
 
 1. The participant opens an existing review package and requests an export.
-2. The system presents the available review record and checklists for that review and their supported Excel/CSV export formats.
-3. The participant selects an artifact and format.
-4. The system populates the artifact from the review's stored information, preserving the association between review sections, checklist entries, and recorded findings where those fields exist in the established format.
-5. The system provides the generated file to the participant and records the export outcome according to architecture section 8.2.9.
-6. Use case ends.
+2. The system checks export eligibility and verifies that both templates and the corresponding Diff files are available.
+3. The system populates one Excel Review Checklist with Platform tabs and one Word Review Record using the review's stored evidence and Reviewer entries, as mapped below.
+4. The system commits both documents and all corresponding Diff files together to `reviews/<ticket>/` through the Integration Gateway's SVN adapter.
+5. The system reports the SVN location and committed revision to the participant and audits the successful export.
 
 **Extensions:**
 
-- **2a. No record or checklist is available for this review:**
-    - 2a1. The system identifies what is missing and does not present a nonexistent artifact for export.
-    - 2a2. The participant returns to the review or ends the request.
-- **3a. The selected artifact does not support the requested format:**
-    - 3a1. The system identifies the supported formats and asks the participant to choose one.
-    - 3a2. The participant returns to step 3 or ends the request.
-- **4a. Required export fields are missing:**
-    - 4a1. The system identifies the missing information and does not present the file as a complete review record.
-    - 4a2. The participant corrects the record and retries, or ends the request. Whether a clearly marked draft export is allowed remains an open client decision.
-- **5a. File generation fails:**
-    - 5a1. The system reports the failure without changing the review data and records the failed export outcome according to architecture section 8.2.9.
-    - 5a2. The participant may retry or end the request.
+- **2a. The participant or review package is ineligible for export:**
+    - 2a1. The system reports that export is unavailable and stops the request.
+- **2b. A template or required Diff file is missing:**
+    - 2b1. The system identifies what is missing and stops the export before committing any files.
+- **3a. Required export fields are missing:**
+    - 3a1. The system identifies the missing fields and stops the export.
+    - 3a2. The participant may retry after the missing information is supplied. Draft export remains open under `OI-43`.
+- **3b. Document generation fails:**
+    - 3b1. The system reports the generation failure and stops the export before committing any files.
+- **4a. SVN is unavailable or the commit fails:**
+    - 4a1. The system reports SVN as unavailable or reports the commit failure, as applicable.
+    - 4a2. The system reports success only after confirming the SVN commit.
+- The system audits each unsuccessful export attempt per architecture section 8.2.9.
 
-**Priority:** High; existing formats must remain available.
+**Priority:** High.
 **Frequency of Use:** To be measured or confirmed with the client.
-**Business Rules:** `BR-review-package-exportable`
+**Business Rules:** `BR-review-package-exportable`, `BR-diff-checklist-match`, `BR-review-nine-parts`.
 
-**Associated Information:**
+**Export field ownership:**
 
-| Property name | Data type | Validation rule | Security or access concerns | Glossary reference |
-|---|---|---|---|---|
-| review_id | String | Identifies the review being exported | Export only to a participant authorized to access that review; exact roles to confirm | Review Record |
-| artifact_type | Enum | Review record or an applicable checklist | May contain source and review information | Review Artifact |
-| export_format | Enum | Must be a format supported by the selected artifact; exact Excel/CSV templates to confirm | The generated file must be handled according to client policy | Review Artifact |
-| export_content | File | Reflects the stored review information at export time | May include sensitive source or review information | Review Checklist |
+| Source | Fields | Population rule |
+|---|---|---|
+| SVN | File name, SVN link, revision, last author, repository | Fill automatically from the SVN evidence associated with each changed file under review. |
+| Jenkins | Jenkins build | Fill automatically from the Jenkins Build linked to the review package. |
+| Reviewer | Checklist responses and dispositions, Reviewer comments, and findings | Carry forward Reviewer entries where the template provides the corresponding field. Leave fields without a Reviewer entry blank, subject to required-field validation in extension 3a. |
 
-**Related Use Cases:** `UC-REV-create-review`, `UC-ASS-assess-review-section`, `UC-ASS-record-findings`, `UC-CLS-close-review`.
-**Assumptions:** The client can provide representative existing export templates for validation.
-**Open Issues:** See `OI-48` (export roles) and `OI-40` through `OI-43` in [OPEN-ISSUES.md](OPEN-ISSUES.md) for export roles, eligible review states, exact Excel/CSV templates and field mapping, timestamps or version identifiers within the exported file, and incomplete-record handling. These client decisions remain open; recording the export outcome in the audit log is already required by architecture section 8.2.9.
+The system marks unavailable SVN or Jenkins evidence as unavailable and applies required-field validation before committing the export.
+Exact template columns and cells remain open under `OI-41`.
+Ownership of other Review Record fields listed in `BR-review-record-fields` remains subject to client confirmation.
+
+**Related Use Cases:** `UC-REV-create-review`, `UC-REV-assemble-materials`, `UC-ASS-assess-review-section`, `UC-ASS-record-findings`, `UC-CLS-close-review`.
+**Open Issues:** See [OPEN-ISSUES.md](OPEN-ISSUES.md) for export roles (`OI-48`), eligible review states (`OI-40`), template delivery and detailed field mapping (`OI-41`, `OI-44`, `OI-46`), export timestamps or version identifiers (`OI-42`), and draft export (`OI-43`).
 
 ---
 

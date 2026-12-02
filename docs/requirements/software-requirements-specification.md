@@ -118,7 +118,7 @@ Where the system may be hosted once deployed, and whether any browser, OS, or ne
 
 The three constraints above are the client's suggested stack, adopted as stated. Sumalee said it "isn't like set in stone ... this was just like the AI recommendation" and invited a better proposal, so it is a constraint until the team proposes otherwise or she confirms it; tracked as `OI-26`. Whether Python can drive SVN well enough for this system is tracked as `OI-22`; if it cannot, Sumalee said "we can always change the tech stack".
 - `CO-sandbox-development`: Until production handoff, the system shall be built and tested only against the sandbox Jira, SVN, and Jenkins instances described in vision-and-scope.md section 4.1, never AppliedAvionics' production network (`BR-no-student-prod-access`, [business-rules.md](business-rules.md) section 2.3).
-- `CO-export-format-preserved`: Review records and checklists shall remain exportable in the existing Excel/CSV format AppliedAvionics uses today (`BR-review-package-exportable`, business-rules.md section 2.1).
+- `CO-export-format-preserved`: Review records and checklists shall remain exportable in the established Excel Review Checklist and Word Review Record formats (`BR-review-package-exportable`, business-rules.md section 2.1).
 - `CO-public-repository`: The system is developed in the team's own GitHub repository, which may be public (client interview, 2026-09-09, section 9). Consequently `SEC-no-production-credentials-in-development` (section 9.3) is a hard requirement rather than a convenience, since a secret committed to the repository could be exposed publicly.
 
 Who maintains this after the team graduates: Sumalee Rodolph, documented as `MNT-single-maintainer` in section 9.7. A stack she cannot run alone would violate that requirement even if it were otherwise reasonable; whether she can run the suggested one is part of `OI-26`.
@@ -157,7 +157,11 @@ Most of the system's behavior is specified in [use-cases.md](use-cases.md) and i
 
 **Export**
 
-`FR-EXPORT-legacy-format`: Where a review record or checklist is exported, the system shall produce it in the existing Excel/CSV format AppliedAvionics uses today (`BR-review-package-exportable`, business-rules.md section 2.1; `CO-export-format-preserved`, section 2.4). Exports shall preserve the organization confirmed on [2026-11-06](client-meeting/client-interview-2026-11-06.md#5-what-is-hard-about-it): one Review Checklist spreadsheet with Platform tabs and no Code/Tools/Tests Category split, and one Review Record without separate records per Platform. Verified by: the exported files open in the spreadsheet tooling AppliedAvionics already uses, carry the existing fields, and preserve this organization. Representative templates and field mapping remain open (`OI-41`, `OI-44`, `OI-46`).
+`FR-EXPORT-legacy-format`: When an eligible review package is exported, the system shall produce both documents in the established Excel Review Checklist and Word Review Record formats (`BR-review-package-exportable`, business-rules.md section 2.1; `CO-export-format-preserved`, section 2.4).
+Exports shall preserve the organization confirmed on [2026-11-06](client-meeting/client-interview-2026-11-06.md#5-what-is-hard-about-it): one Review Checklist spreadsheet with Platform tabs and no Code/Tools/Tests Category split, and one Review Record without separate records per Platform.
+The system shall commit both documents and the corresponding Diff files together to `reviews/<ticket>/` in SVN through the Integration Gateway, as specified by `UC-CLS-export-review-artifacts`.
+Verification checks that both files open in their respective Office applications, carry the established fields, preserve this organization, and appear with the Diffs in the same SVN commit.
+Representative templates and detailed field mapping remain open (`OI-41`, `OI-44`, `OI-46`).
 
 **Audit logging**
 
@@ -256,7 +260,7 @@ Each entity's fields are already specified in the use cases' Associated Informat
 
 ### 7.3 Reports
 
-The review package itself, assembled at closure (`UC-CLS-close-review`), is the system's one report in the sense this section means: its audience is AppliedAvionics' audit or inspection process (`SM-audit-coverage`, vision-and-scope.md section 2.3), its content is the single Review Record, single Review Checklist with Platform tabs, up to nine Diffs, and review comments (`BR-review-package-exportable`, business-rules.md section 2.1), it is produced once per review at closure, and its format is the existing Excel/CSV review package format AppliedAvionics uses today. No other recurring report, for example a weekly summary across reviews, has been requested.
+The review package itself, assembled at closure (`UC-CLS-close-review`), is the system's one report in the sense this section means: its audience is AppliedAvionics' audit or inspection process (`SM-audit-coverage`, vision-and-scope.md section 2.3), its content is the single Review Record, single Review Checklist with Platform tabs, up to nine Diffs, and review comments (`BR-review-package-exportable`, business-rules.md section 2.1), it is produced once per review at closure, and its format is the established Excel Review Checklist and Word Review Record with the associated Diffs. No other recurring report, for example a weekly summary across reviews, has been requested.
 
 ### 7.4 Data acquisition, integrity, retention, and disposal
 
@@ -274,7 +278,8 @@ Review content sent to an AI tool, where AI assistance is used at all (vision-an
 
 No wireframe or prototype exists yet. Sumalee has written something up for the HTML pages and will send it ([client-interview-2026-10-09.md](client-meeting/client-interview-2026-10-09.md) section 4). AppliedAvionics has no internal accessibility or usability standard (`OI-13`, section 9.1). The user-facing surfaces implied by the MVP feature list (vision-and-scope.md section 4.3) are:
 
-- A review creation view, where an author selects a Jira ticket and the applicable platform and sections (`UC-REV-create-review`).
+- A ticket tile dashboard where the Author selects a Jira Ticket and presses **Review** to start review creation and choose affected Platforms (`UC-REV-create-review`).
+  The dashboard offers **Enter Manually** when Jira is unavailable.
 - The Unified Review Workspace (project-glossary.md), where the assembled diff, source context, checklist, build status, and review comments for a package are shown together (`UC-REV-assemble-materials`, `UC-ASS-assess-review-section`).
 - A validation or readiness view showing what is still missing before a package can be sent to reviewers (`UC-REV-validate-package`).
 - A closure view showing the final disposition and retained evidence package (`UC-CLS-close-review`).
