@@ -2,7 +2,7 @@
 
 **Project:** RevView-OMNI
 **Team:** Team 8
-**Client:** Sumalee Rodolph, Applied Avionics
+**Client:** Sumalee Rodolph, AppliedAvionics
 **Version:** 0.1
 
 ---
@@ -95,7 +95,7 @@ _The Source column is the defense. Every rule traces to a document or a person, 
 ### 1.1 Purpose
 
 This document collects the business rules — policies, regulations, standards, and
-formulas — that govern Applied Avionics' business as it relates to RevView-OMNI.
+formulas — that govern AppliedAvionics' business as it relates to RevView-OMNI.
 The [software requirements specification / SRS] cites these rules by identifier
 rather than restating them, so each rule has a single source of truth.
 
@@ -105,7 +105,7 @@ This document covers business rules related to:
 
 - The required review artifacts (diff files, review records, checklists) and their audit/compliance properties.
 - The role of AI assistance relative to reviewer and author judgment.
-- Constraints on student access to Applied Avionics' internal systems during development.
+- Constraints on student access to AppliedAvionics' internal systems during development.
 - The process governing how the student team hands off work to the software team for production verification.
 
 The following are out of scope for this document because they are not yet confirmed as governing rules rather than open questions or software design choices:
@@ -127,9 +127,9 @@ The following are out of scope for this document because they are not yet confir
   **Source:** same document, Sections 7–8.
 - **`BR-diff-checklist-match`:** Every file included in a review's diff must match the files listed in that review's checklist.
   **Source:** same document, Section 7.3.
-- **`BR-review-nine-parts`:** A single code review has one Diff per Platform and Code/Tools/Tests Category touched by the change, up to nine Diffs across common, falcon, and phoenix.
+- **`BR-review-nine-parts`:** A single code review has one Diff per Platform and Code/Tools/Tests Category touched by the change, up to nine Diffs across shared, alpha, and beta.
   **Source:** Sumalee Rodolph, [2026-11-06 client meeting and written follow-up](client-meeting/client-interview-2026-11-06.md#5-what-is-hard-about-it), `OI-31` and `OI-36`.
-- **`BR-review-package-required`:** Every formal code review must have a review package containing one Review Record without a Platform split, one Review Checklist spreadsheet with Platform tabs (common, falcon, phoenix) and no Code/Tools/Tests Category split, the SVN-generated Diffs, build and test results, and any additional files the Author supplies.
+- **`BR-review-package-required`:** Every formal code review must have a review package containing one Review Record without a Platform split, one Review Checklist spreadsheet with Platform tabs (shared, alpha, beta) and no Code/Tools/Tests Category split, the SVN-generated Diffs, build and test results, and any additional files the Author supplies.
   **Source:** RevView/OMNI Review Helper Application Concept document, Section 7; package organization revised by Sumalee Rodolph, [2026-11-06 client meeting and written follow-up](client-meeting/client-interview-2026-11-06.md#5-what-is-hard-about-it), `OI-31` and `OI-36`.
 - **`BR-reviewer-assessment-based-on-checklist`:** Each part of a review must be assessed by its reviewer against the review checklist for the platform it belongs to, and a review is not complete while any part is unassessed.
   **Source:** RevView/OMNI Review Helper Application Concept document, Sections 2.1 and 2.3.
@@ -145,7 +145,7 @@ The following are out of scope for this document because they are not yet confir
 
 ### 2.3 IT and Access Constraints
 
-- **`BR-no-student-prod-access`:** Students may not be added as users on Applied Avionics' internal network and may not be given direct access to the production Jira, SVN, or Jenkins instances for development or testing.
+- **`BR-no-student-prod-access`:** Students may not be added as users on AppliedAvionics' internal network and may not be given direct access to the production Jira, SVN, or Jenkins instances for development or testing.
   **Source:** same document, Section 12. **Flagged:Needs_Review** confirm this is still current IT policy directly with the client/IT, since it drives the sandbox architecture for the whole project.
 
 ### 2.4 Student–Software Team Engagement
