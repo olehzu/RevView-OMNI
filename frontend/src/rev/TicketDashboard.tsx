@@ -1,17 +1,23 @@
 import { useEffect, useState } from "react";
-import { PLATFORM_ORDER, type Platform } from "./reviewPackage";
 import {
+  filterTickets,
+  formatTicketTime,
   getTicket,
   listTickets,
   ticketErrorMessage,
   type JiraTicket,
+  type JiraTicketSummary,
 } from "./tickets";
 
-function TicketDashboard() {
-  const [tickets, setTickets] = useState<JiraTicket[]>([]);
+function TicketDashboard({
+  onReview,
+}: {
+  onReview: (ticket: JiraTicket) => void;
+}) {
+  const [tickets, setTickets] = useState<JiraTicketSummary[]>([]);
   const [selected, setSelected] = useState<JiraTicket | null>(null);
-  const [reviewTicket, setReviewTicket] = useState<JiraTicket | null>(null);
-  const [platforms, setPlatforms] = useState<Platform[]>([]);
+  const [ownerFilter, setOwnerFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -22,7 +28,6 @@ function TicketDashboard() {
     if (result.ok) {
       setTickets(result.data);
       setSelected(null);
-      setReviewTicket(null);
     } else {
       setError(ticketErrorMessage(result.error));
     }
@@ -36,7 +41,6 @@ function TicketDashboard() {
   async function selectTicket(ticketKey: string) {
     setBusy(true);
     setError(null);
-    setReviewTicket(null);
     const result = await getTicket(ticketKey);
     if (result.ok) {
       setSelected(result.data);
@@ -47,17 +51,17 @@ function TicketDashboard() {
     setBusy(false);
   }
 
-  function togglePlatform(platform: Platform) {
-    setPlatforms((current) =>
-      current.includes(platform)
-        ? current.filter((value) => value !== platform)
-        : [...current, platform],
-    );
-  }
+  const owners = [...new Set(tickets.map((ticket) => ticket.owner))];
+  const statuses = [...new Set(tickets.map((ticket) => ticket.status))];
+  const filteredTickets = filterTickets(
+    tickets,
+    ownerFilter || null,
+    statusFilter || null,
+  );
 
   return (
     <section aria-labelledby="ticket-dashboard-heading">
-      <h2 id="ticket-dashboard-heading">Jira Tickets</h2>
+      <h1 id="ticket-dashboard-heading">Jira Tickets</h1>
       {error && (
         <div className="error" role="alert">
           {error}
@@ -66,13 +70,47 @@ function TicketDashboard() {
       <button type="button" onClick={() => void loadTickets()} disabled={busy}>
         Retry ticket list
       </button>
-      {tickets.length === 0 && !error ? (
+      <div className="ticket-filters">
+        <label>
+          Owner
+          <select
+            value={ownerFilter}
+            onChange={(event) => setOwnerFilter(event.currentTarget.value)}
+          >
+            <option value="">All owners</option>
+            {owners.map((owner) => (
+              <option key={owner} value={owner}>
+                {owner}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Status
+          <select
+            value={statusFilter}
+            onChange={(event) => setStatusFilter(event.currentTarget.value)}
+          >
+            <option value="">All statuses</option>
+            {statuses.map((status) => (
+              <option key={status} value={status}>
+                {status}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      {filteredTickets.length === 0 && !error ? (
         <p>
-          {busy ? "Loading tickets…" : "No synthetic tickets are available."}
+          {busy
+            ? "Loading tickets…"
+            : tickets.length === 0
+              ? "No synthetic tickets are available."
+              : "No tickets match these filters."}
         </p>
       ) : (
         <div className="ticket-grid">
-          {tickets.map((ticket) => (
+          {filteredTickets.map((ticket) => (
             <button
               type="button"
               className="ticket-tile"
@@ -100,43 +138,20 @@ function TicketDashboard() {
             <dd>{selected.status}</dd>
             <dt>Owner</dt>
             <dd>{selected.owner}</dd>
+            <dt>Assignee</dt>
+            <dd>{selected.assignee}</dd>
+            <dt>Priority</dt>
+            <dd>{selected.priority}</dd>
+            <dt>Platforms</dt>
+            <dd>{selected.platforms.join(", ")}</dd>
+            <dt>Last update</dt>
+            <dd>{formatTicketTime(selected.updated_at)}</dd>
+            <dt>Description</dt>
+            <dd>{selected.description || "No description provided."}</dd>
           </dl>
-          <button
-            type="button"
-            onClick={() => {
-              setReviewTicket(selected);
-              setPlatforms([]);
-            }}
-          >
+          <button type="button" onClick={() => onReview(selected)}>
             Review
           </button>
-        </section>
-      )}
-
-      {reviewTicket && (
-        <section className="ticket-detail" aria-label="Create review package">
-          <h3>Create review package for {reviewTicket.key}</h3>
-          <p>{reviewTicket.title}</p>
-          <fieldset>
-            <legend>Platforms</legend>
-            {PLATFORM_ORDER.map((platform) => (
-              <label className="platform-choice" key={platform}>
-                <input
-                  type="checkbox"
-                  checked={platforms.includes(platform)}
-                  onChange={() => togglePlatform(platform)}
-                />
-                {platform}
-              </label>
-            ))}
-          </fieldset>
-          <button type="button" disabled>
-            Create
-          </button>
-          <p className="alert" role="status">
-            Creation is not enabled until durable PostgreSQL storage is
-            configured.
-          </p>
         </section>
       )}
     </section>

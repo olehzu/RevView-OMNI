@@ -29,6 +29,18 @@ body {
   margin: 1rem 0;
 }
 
+.ticket-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin: 1rem 0;
+}
+
+.ticket-filters label {
+  display: grid;
+  gap: 0.25rem;
+}
+
 .ticket-tile {
   display: grid;
   gap: 0.35rem;
@@ -37,10 +49,24 @@ body {
   font: inherit;
 }
 
+.ticket-tile:focus-visible,
+.ticket-tile[aria-pressed="true"] {
+  outline: 2px solid #245e9b;
+  outline-offset: 2px;
+}
+
 .ticket-detail {
   border: 1px solid #ccc;
   padding: 1rem;
   margin: 1rem 0;
+}
+
+.ticket-detail dd {
+  white-space: pre-wrap;
+}
+
+.ticket-detail h3 {
+  margin-top: 0;
 }
 
 .platform-choice {

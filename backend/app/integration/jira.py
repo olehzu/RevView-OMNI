@@ -2,6 +2,7 @@
 
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Protocol
 
 from app.integration.common import IntegrationUnavailable
@@ -13,6 +14,11 @@ class JiraTicket:
     title: str
     status: str
     owner: str
+    assignee: str
+    priority: str
+    platforms: tuple[str, ...]
+    updated_at: datetime
+    description: str | None
 
 
 class JiraAdapter(Protocol):

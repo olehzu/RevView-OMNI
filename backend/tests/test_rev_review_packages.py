@@ -95,9 +95,9 @@ def test_main_flow_assembles_the_fixture_package(world: World):
 
     # One Diff per Platform x Category touched, and no other.
     assert [(d["platform"], d["category"]) for d in data["diffs"]] == [
-        ("common", "tools"),
-        ("falcon", "code"),
-        ("falcon", "tests"),
+        ("shared", "tools"),
+        ("alpha", "code"),
+        ("alpha", "tests"),
     ]
     assert sorted(_diff_files(data)) == sorted(
         f.path for f in fixtures.svn_branches()["SYN-1-timer-fix"]
@@ -110,7 +110,7 @@ def test_main_flow_assembles_the_fixture_package(world: World):
 
     # BR-diff-checklist-match: each tab lists exactly its Platform's Diff files.
     tabs = data["review_checklist"]["tabs"]
-    assert [tab["platform"] for tab in tabs] == ["common", "falcon"]
+    assert [tab["platform"] for tab in tabs] == ["shared", "alpha"]
     for tab in tabs:
         assert sorted(tab["changed_files"]) == sorted(
             _diff_files(data, tab["platform"])
@@ -185,7 +185,7 @@ def test_2a1_missing_revision_is_flagged_and_package_stays_in_preparation(
     world: World,
 ):
     world.use(branches=_branch_with_missing_revision())
-    path = "code/falcon/branches/SYN-1-timer-fix/src/scheduler.c"
+    path = "code/alpha/branches/SYN-1-timer-fix/src/scheduler.c"
 
     response = world.assemble()
 
@@ -194,11 +194,11 @@ def test_2a1_missing_revision_is_flagged_and_package_stays_in_preparation(
     assert data["status"] == "In preparation"
     assert data["missing"] == [{"path": path, "missing": "revision"}]
     # The file still goes into its Diff and its Review Checklist tab.
-    assert path in _diff_files(data, "falcon")
-    falcon_tab = next(
-        t for t in data["review_checklist"]["tabs"] if t["platform"] == "falcon"
+    assert path in _diff_files(data, "alpha")
+    alpha_tab = next(
+        t for t in data["review_checklist"]["tabs"] if t["platform"] == "alpha"
     )
-    assert path in falcon_tab["changed_files"]
+    assert path in alpha_tab["changed_files"]
     assert world.package() == data
 
 
@@ -279,7 +279,9 @@ def test_rerun_after_an_outage_overwrites_the_unavailable_evidence(world: World)
     assert world.package()["jenkins_evidence"] == "available"
 
 
-def _assert_no_materials_and_svn_available(data: dict[str, Any]) -> None:
+def _assert_no_materials_and_svn_available(
+    data: dict[str, Any], review_record: dict[str, str] | None = None
+) -> None:
     assert data["status"] == "In preparation"
     assert data["svn_branch"] is None
     assert data["svn_evidence"] == "available"
@@ -288,7 +290,7 @@ def _assert_no_materials_and_svn_available(data: dict[str, Any]) -> None:
     assert data["jenkins_builds"] == []
     assert data["preselected_build"] is None
     assert data["review_checklist"] is None
-    assert data["review_record"] is None
+    assert data["review_record"] == review_record
     assert data["missing"] == []
 
 
@@ -307,13 +309,16 @@ def test_rerun_after_an_outage_that_hits_409_keeps_no_stale_evidence(world: Worl
 
 def test_rerun_after_2a1_that_hits_409_keeps_no_stale_materials(world: World):
     world.use(branches=_branch_with_missing_revision())
-    assert world.assemble().json()["data"]["diffs"] != []
+    first_assembly = world.assemble().json()["data"]
+    assert first_assembly["diffs"] != []
 
     world.use(branches={"OTHER-2-docs": []})
     response = world.assemble()
 
     assert response.status_code == 409
-    _assert_no_materials_and_svn_available(world.package())
+    _assert_no_materials_and_svn_available(
+        world.package(), first_assembly["review_record"]
+    )
 
 
 # --- Nothing to assemble, through the API ----------------------------------------

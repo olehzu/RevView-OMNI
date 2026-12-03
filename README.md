@@ -27,13 +27,15 @@ The review package page needs the API and the frontend running together, in two 
 
 1. From `backend/`, with the virtual environment active: `uvicorn app.main:app --reload`
 2. From `frontend/`: `npm run dev`
-3. Open http://localhost:5173/ to see the synthetic Jira ticket dashboard. The existing
-   package can still be loaded at http://localhost:5173/?review=rev-0001 by pressing Load.
+3. Open http://localhost:5173/ to see the synthetic Jira ticket dashboard. Choose a tile,
+   press Review, select one or more Platforms, and press Create. TKT-1001 has matching
+   synthetic SVN and Jenkins evidence, so its package assembles automatically.
 
 The frontend's development server forwards `/api` to the API on port 8000. The dashboard
-shows seven Synthetic Data tickets. The existing `rev-0001` package is Synthetic Data.
-The Review form is a scaffold; package creation remains disabled until the PostgreSQL
-driver and durable repository are confirmed and implemented.
+shows seven Synthetic Data tickets with Owner and Status filters. New packages and their
+creation audit events are kept in memory and are cleared when the backend restarts. The
+existing `rev-0001` package can still be loaded at
+http://localhost:5173/?review=rev-0001 by pressing Load.
 
 ## Checks before pushing
 

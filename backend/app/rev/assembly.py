@@ -69,7 +69,7 @@ def classify(path: str) -> tuple[Platform, Category]:
     """Step 3: the Platform and Code/Tools/Tests Category a repository path belongs to.
 
     The path has the form ``<category>/<platform>/branches/<branch>/<file…>``; for
-    example ``tools/common/branches/SYN-1-timer-fix/src/timer.py`` is common, tools.
+    example ``tools/shared/branches/SYN-1-timer-fix/src/timer.py`` is shared, tools.
     """
     segments = path.split("/")
     if (
@@ -172,7 +172,7 @@ class AssemblyService:
                 if any(d.platform == platform for d in diffs)
             ]
         )
-        record = ReviewRecord(
+        record = package.review_record or ReviewRecord(
             id="rr-" + review_id.removeprefix("rev-"),
             review_id=review_id,
             jira_ticket_key=ticket_key,
@@ -291,7 +291,6 @@ def _without_materials(
             "jenkins_builds": [],
             "preselected_build": None,
             "review_checklist": None,
-            "review_record": None,
             "missing": [],
         }
     )

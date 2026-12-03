@@ -90,13 +90,17 @@ export async function request<T>(
   method: string,
   resource: string,
   fetchFn: Fetch = browserFetch,
+  jsonBody?: unknown,
 ): Promise<ApiResult<T>> {
   let response: Response;
   try {
-    response = await fetchFn(apiPath(resource), {
-      method,
-      headers: { Accept: "application/json" },
-    });
+    const headers: Record<string, string> = { Accept: "application/json" };
+    const init: RequestInit = { method, headers };
+    if (jsonBody !== undefined) {
+      headers["Content-Type"] = "application/json";
+      init.body = JSON.stringify(jsonBody);
+    }
+    response = await fetchFn(apiPath(resource), init);
   } catch {
     return unreachable();
   }

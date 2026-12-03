@@ -7,6 +7,7 @@ The router validates the request shape and nothing else. v0.1.0 has no authentic
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends
+from pydantic import BaseModel
 
 from app.errors import AppError
 from app.integration.jenkins import FakeJenkinsAdapter, JenkinsAdapter
@@ -14,10 +15,11 @@ from app.integration.jira import FakeJiraAdapter, JiraAdapter, JiraTicket
 from app.integration.svn import FakeSvnAdapter, SvnAdapter
 from app.rev import fixtures
 from app.rev.assembly import AssemblyService, ReviewPackageNotFound
+from app.rev.creation import ReviewCreationService
 from app.rev.models import ReviewPackage
 from app.rev.repository import ReviewPackageRepository
 
-# Seeded at startup, because UC-REV-create-review is not built yet.
+# Keep the original synthetic package available to the existing package page.
 _repository = ReviewPackageRepository()
 _repository.save(fixtures.review_package())
 
@@ -45,7 +47,7 @@ Repository = Annotated[ReviewPackageRepository, Depends(get_repository)]
 router = APIRouter(prefix="/api/v1/review-packages")
 
 
-def _ticket_data(ticket: JiraTicket) -> dict[str, str]:
+def _ticket_summary(ticket: JiraTicket) -> dict[str, str]:
     return {
         "key": ticket.key,
         "title": ticket.title,
@@ -54,12 +56,23 @@ def _ticket_data(ticket: JiraTicket) -> dict[str, str]:
     }
 
 
+def _ticket_data(ticket: JiraTicket) -> dict[str, Any]:
+    return {
+        **_ticket_summary(ticket),
+        "assignee": ticket.assignee,
+        "priority": ticket.priority,
+        "platforms": list(ticket.platforms),
+        "updated_at": ticket.updated_at,
+        "description": ticket.description,
+    }
+
+
 @ticket_router.get("")
 def list_tickets(
     jira: Annotated[JiraAdapter, Depends(get_jira_adapter)],
 ) -> dict[str, Any]:
     """List Synthetic Data tickets for the dashboard."""
-    return {"data": [_ticket_data(ticket) for ticket in jira.list_tickets()]}
+    return {"data": [_ticket_summary(ticket) for ticket in jira.list_tickets()]}
 
 
 @ticket_router.get("/{ticket_key}")
@@ -76,6 +89,24 @@ def get_ticket(
 
 def _envelope(package: ReviewPackage) -> dict[str, Any]:
     return {"data": package.model_dump(mode="json")}
+
+
+class CreateReviewRequest(BaseModel):
+    project_ticket: str
+    platforms: list[str]
+
+
+@router.post("", status_code=201)
+def create_review_package(
+    body: CreateReviewRequest,
+    repository: Repository,
+    jira: Annotated[JiraAdapter, Depends(get_jira_adapter)],
+) -> dict[str, Any]:
+    """Create a Review Package from server-retrieved Jira context."""
+    package = ReviewCreationService(repository, jira).create(
+        body.project_ticket, body.platforms
+    )
+    return _envelope(package)
 
 
 @router.post("/{review_id}/assembly")

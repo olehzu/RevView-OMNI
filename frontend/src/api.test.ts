@@ -110,6 +110,29 @@ describe("request", () => {
     expect(calls[0][1]?.method).toBe("POST");
   });
 
+  it("sends a JSON body when the request includes one", async () => {
+    let init: RequestInit | undefined;
+    const fetchFn: Fetch = (_input, requestInit) => {
+      init = requestInit;
+      return Promise.resolve(
+        new Response(JSON.stringify({ data: { id: 1 } }), { status: 201 }),
+      );
+    };
+
+    await request("POST", "/review-packages", fetchFn, {
+      project_ticket: "TKT-1001",
+      platforms: ["shared"],
+    });
+
+    expect(init?.headers).toEqual({
+      Accept: "application/json",
+      "Content-Type": "application/json",
+    });
+    expect(init?.body).toBe(
+      JSON.stringify({ project_ticket: "TKT-1001", platforms: ["shared"] }),
+    );
+  });
+
   it("returns an error envelope as an error", async () => {
     const result = await request(
       "POST",

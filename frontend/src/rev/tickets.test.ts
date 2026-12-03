@@ -1,12 +1,29 @@
 import { describe, expect, it } from "vitest";
 import type { Fetch } from "../api";
-import { getTicket, listTickets, ticketErrorMessage } from "./tickets";
+import {
+  filterTickets,
+  formatTicketTime,
+  getTicket,
+  listTickets,
+  ticketErrorMessage,
+  type JiraTicket,
+  type JiraTicketSummary,
+} from "./tickets";
 
-const ticket = {
+const summary: JiraTicketSummary = {
   key: "TKT-1001",
   title: "Prevent scheduler rollover after a missed timer tick",
   status: "In Progress",
   owner: "Synthetic Owner A",
+};
+
+const ticket: JiraTicket = {
+  ...summary,
+  assignee: "Synthetic Assignee A",
+  priority: "High",
+  platforms: ["shared", "alpha"],
+  updated_at: "2026-12-01T16:20:00Z",
+  description: "Synthetic ticket description.",
 };
 
 function response(data: unknown): Fetch {
@@ -16,9 +33,9 @@ function response(data: unknown): Fetch {
 
 describe("ticket API calls", () => {
   it("lists the Jira Ticket summaries", async () => {
-    await expect(listTickets(response([ticket]))).resolves.toEqual({
+    await expect(listTickets(response([summary]))).resolves.toEqual({
       ok: true,
-      data: [ticket],
+      data: [summary],
     });
   });
 
@@ -40,10 +57,50 @@ describe("ticket API calls", () => {
 
   it("rejects malformed ticket data instead of showing an empty success", async () => {
     await expect(
-      listTickets(response([{ ...ticket, owner: null }])),
+      listTickets(response([{ ...summary, owner: null }])),
     ).resolves.toMatchObject({
       ok: false,
       error: { code: "API_UNREACHABLE" },
+    });
+  });
+
+  describe("ticket filtering", () => {
+    const tickets: JiraTicketSummary[] = [
+      summary,
+      {
+        ...summary,
+        key: "TKT-1002",
+        status: "Open",
+        owner: "Synthetic Owner B",
+      },
+    ];
+
+    it("applies Owner and Status filters together", () => {
+      expect(
+        filterTickets(tickets, "Synthetic Owner A", "In Progress"),
+      ).toEqual([summary]);
+      expect(filterTickets(tickets, "Synthetic Owner A", "Open")).toEqual([]);
+    });
+
+    it("leaves a dimension unfiltered when it is null", () => {
+      expect(filterTickets(tickets, null, "Open")).toEqual([tickets[1]]);
+      expect(filterTickets(tickets, "Synthetic Owner A", null)).toEqual([
+        summary,
+      ]);
+    });
+  });
+
+  describe("formatTicketTime", () => {
+    it("displays an offset timestamp in Central Time", () => {
+      expect(formatTicketTime("2026-12-01T16:20:00Z")).toContain(
+        "10:20 AM CST",
+      );
+    });
+
+    it("does not label a timestamp with no zone", () => {
+      expect(formatTicketTime("2026-12-01T16:20:00")).toBe(
+        "2026-12-01T16:20:00",
+      );
     });
   });
 

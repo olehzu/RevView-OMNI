@@ -40,7 +40,20 @@ def test_detail_returns_selected_ticket(client: TestClient):
     response = client.get("/api/v1/jira-tickets/TKT-1004")
 
     assert response.status_code == 200
-    assert response.json()["data"]["key"] == "TKT-1004"
+    assert response.json()["data"] == {
+        "key": "TKT-1004",
+        "title": "Validate configuration before loading the control profile",
+        "status": "In Progress",
+        "owner": "Synthetic Owner D",
+        "assignee": "Synthetic Assignee D",
+        "priority": "Medium",
+        "platforms": ["shared", "beta"],
+        "updated_at": "2026-11-28T12:00:00Z",
+        "description": (
+            "Reject an invalid control configuration before the profile is loaded, "
+            "and report which configuration field needs correction."
+        ),
+    }
 
 
 def test_unknown_ticket_has_stable_not_found_error(client: TestClient):

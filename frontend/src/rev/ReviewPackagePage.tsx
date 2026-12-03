@@ -1,4 +1,4 @@
-import { type SubmitEvent, useState } from "react";
+import { type SubmitEvent, useEffect, useRef, useState } from "react";
 import type { ApiError } from "../api";
 import { messageFor } from "../errors";
 import {
@@ -17,7 +17,6 @@ import {
   reviewPackageMessages,
   safeLink,
 } from "./reviewPackage";
-import TicketDashboard from "./TicketDashboard";
 
 /** A message shown to the Author, with its code in small text for support. */
 interface ShownError {
@@ -36,20 +35,24 @@ function shown(error: ApiError, reviewId: string): ShownError {
  * The review package page (UC-REV-assemble-materials; design/rev.md). Everything
  * from the server is rendered as text, never as HTML.
  */
-function ReviewPackagePage() {
-  const [reviewId, setReviewId] = useState(() =>
-    initialReviewId(window.location.search),
+function ReviewPackagePage({
+  openReviewId,
+  autoAssemble = false,
+  onBackToDashboard,
+}: {
+  openReviewId?: string;
+  autoAssemble?: boolean;
+  onBackToDashboard: () => void;
+}) {
+  const [reviewId, setReviewId] = useState(
+    () => openReviewId ?? initialReviewId(window.location.search),
   );
   const [pkg, setPkg] = useState<ReviewPackage | null>(null);
   const [errors, setErrors] = useState<ShownError[]>([]);
   const [busy, setBusy] = useState(false);
+  const openedFor = useRef<string | null>(null);
 
-  async function load(event: SubmitEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const id = reviewId.trim();
-    if (id === "" || busy) {
-      return;
-    }
+  async function loadPackage(id: string, startAssembly = false) {
     setBusy(true);
     setErrors([]);
     const result = await getReviewPackage(id);
@@ -57,18 +60,13 @@ function ReviewPackagePage() {
     setPkg(result.ok ? result.data : null);
     if (!result.ok) {
       setErrors([shown(result.error, id)]);
+    } else if (startAssembly && canAssemble(result.data)) {
+      await runAssembly(id);
     }
     setBusy(false);
   }
 
-  async function assemble() {
-    if (pkg === null || !canAssemble(pkg) || busy) {
-      return;
-    }
-    // Assemble acts on the package shown, not on whatever the input now holds.
-    const id = pkg.review_id;
-    setBusy(true);
-    setErrors([]);
+  async function runAssembly(id: string) {
     const result = await assembleMaterials(id);
     if (result.ok) {
       setPkg(result.data);
@@ -89,13 +87,43 @@ function ReviewPackagePage() {
       }
       setErrors(messages);
     }
+  }
+
+  async function load(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const id = reviewId.trim();
+    if (id === "" || busy) {
+      return;
+    }
+    await loadPackage(id);
+  }
+
+  async function assemble() {
+    if (pkg === null || !canAssemble(pkg) || busy) {
+      return;
+    }
+    // Assemble acts on the package shown, not on whatever the input now holds.
+    setBusy(true);
+    setErrors([]);
+    await runAssembly(pkg.review_id);
     setBusy(false);
   }
 
+  useEffect(() => {
+    if (!openReviewId || openedFor.current === openReviewId) {
+      return;
+    }
+    openedFor.current = openReviewId;
+    setReviewId(openReviewId);
+    void loadPackage(openReviewId, autoAssemble);
+  }, [openReviewId, autoAssemble]);
+
   return (
     <>
+      <button type="button" onClick={onBackToDashboard} disabled={busy}>
+        Back to dashboard
+      </button>
       <h1>Review package</h1>
-      <TicketDashboard />
       <form className="review-id-form" onSubmit={load}>
         <label htmlFor="review-id">Review id</label>
         <input
@@ -149,6 +177,18 @@ function PackageView({
         </dd>
         <dt>Jira Ticket</dt>
         <dd>{pkg.jira_ticket_key}</dd>
+        {pkg.jira_ticket && (
+          <>
+            <dt>Ticket title</dt>
+            <dd>{pkg.jira_ticket.title}</dd>
+          </>
+        )}
+        <dt>Selected Platforms</dt>
+        <dd>
+          {pkg.selected_platforms.length > 0
+            ? pkg.selected_platforms.join(", ")
+            : "none"}
+        </dd>
         <dt>SVN Branch</dt>
         <dd>{pkg.svn_branch ?? "none yet"}</dd>
         <dt>SVN evidence</dt>
