@@ -17,6 +17,7 @@ import {
   reviewPackageMessages,
   safeLink,
 } from "./reviewPackage";
+import TicketDashboard from "./TicketDashboard";
 
 /** A message shown to the Author, with its code in small text for support. */
 interface ShownError {
@@ -94,6 +95,7 @@ function ReviewPackagePage() {
   return (
     <>
       <h1>Review package</h1>
+      <TicketDashboard />
       <form className="review-id-form" onSubmit={load}>
         <label htmlFor="review-id">Review id</label>
         <input

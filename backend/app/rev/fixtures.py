@@ -8,12 +8,61 @@ from. The ticket key is a placeholder; nothing here is production content.
 from datetime import UTC, datetime
 
 from app.integration.jenkins import JenkinsBuild
+from app.integration.jira import JiraTicket
 from app.integration.svn import SvnChangedFile
 from app.rev.models import ReviewPackage, ReviewPackageStatus
 
 REVIEW_ID = "rev-0001"
 JIRA_TICKET_KEY = "SYN-1"
 SVN_BRANCH = "SYN-1-timer-fix"
+
+
+def jira_tickets() -> list[JiraTicket]:
+    """Synthetic dashboard records; ticket prose is intentionally kept out of this fixture."""
+    return [
+        JiraTicket(
+            key="TKT-1001",
+            title="Prevent scheduler rollover after a missed timer tick",
+            status="In Progress",
+            owner="Synthetic Owner A",
+        ),
+        JiraTicket(
+            key="TKT-1002",
+            title="Ignore duplicate telemetry samples after reconnect",
+            status="Open",
+            owner="Synthetic Owner B",
+        ),
+        JiraTicket(
+            key="TKT-1003",
+            title="Preserve fault code during concurrent sensor reset",
+            status="Ready for Review",
+            owner="Synthetic Owner C",
+        ),
+        JiraTicket(
+            key="TKT-1004",
+            title="Validate configuration before loading the control profile",
+            status="In Progress",
+            owner="Synthetic Owner D",
+        ),
+        JiraTicket(
+            key="TKT-1005",
+            title="Prevent stale calibration values after unit conversion",
+            status="Open",
+            owner="Synthetic Owner A",
+        ),
+        JiraTicket(
+            key="TKT-1006",
+            title="Handle an empty diagnostic response without retrying forever",
+            status="Blocked",
+            owner="Synthetic Owner E",
+        ),
+        JiraTicket(
+            key="TKT-1007",
+            title="Keep event ordering stable when timestamps are equal",
+            status="Ready for Review",
+            owner="Synthetic Owner B",
+        ),
+    ]
 
 
 def review_package() -> ReviewPackage:

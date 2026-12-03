@@ -8,7 +8,9 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends
 
+from app.errors import AppError
 from app.integration.jenkins import FakeJenkinsAdapter, JenkinsAdapter
+from app.integration.jira import FakeJiraAdapter, JiraAdapter, JiraTicket
 from app.integration.svn import FakeSvnAdapter, SvnAdapter
 from app.rev import fixtures
 from app.rev.assembly import AssemblyService, ReviewPackageNotFound
@@ -19,9 +21,15 @@ from app.rev.repository import ReviewPackageRepository
 _repository = ReviewPackageRepository()
 _repository.save(fixtures.review_package())
 
+ticket_router = APIRouter(prefix="/api/v1/jira-tickets")
+
 
 def get_repository() -> ReviewPackageRepository:
     return _repository
+
+
+def get_jira_adapter() -> JiraAdapter:
+    return FakeJiraAdapter(tickets=fixtures.jira_tickets())
 
 
 def get_svn_adapter() -> SvnAdapter:
@@ -35,6 +43,35 @@ def get_jenkins_adapter() -> JenkinsAdapter:
 Repository = Annotated[ReviewPackageRepository, Depends(get_repository)]
 
 router = APIRouter(prefix="/api/v1/review-packages")
+
+
+def _ticket_data(ticket: JiraTicket) -> dict[str, str]:
+    return {
+        "key": ticket.key,
+        "title": ticket.title,
+        "status": ticket.status,
+        "owner": ticket.owner,
+    }
+
+
+@ticket_router.get("")
+def list_tickets(
+    jira: Annotated[JiraAdapter, Depends(get_jira_adapter)],
+) -> dict[str, Any]:
+    """List Synthetic Data tickets for the dashboard."""
+    return {"data": [_ticket_data(ticket) for ticket in jira.list_tickets()]}
+
+
+@ticket_router.get("/{ticket_key}")
+def get_ticket(
+    ticket_key: str,
+    jira: Annotated[JiraAdapter, Depends(get_jira_adapter)],
+) -> dict[str, Any]:
+    """Retrieve one Jira Ticket for the detail panel."""
+    ticket = jira.get_ticket(ticket_key)
+    if ticket is None:
+        raise AppError(404, "JIRA_TICKET_NOT_FOUND", "That Jira Ticket was not found.")
+    return {"data": _ticket_data(ticket)}
 
 
 def _envelope(package: ReviewPackage) -> dict[str, Any]:
