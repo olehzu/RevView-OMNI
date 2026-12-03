@@ -119,6 +119,7 @@ The export use case below is a proposed elaboration of `FR-EXPORT-legacy-format`
 **Main Success Scenario:**
 
 1. The Author sees Jira Ticket tiles on the dashboard, selects a ticket tile, and presses **Review**.
+   See `OI-57` for ticket scope and filters and `OI-58` for tile and detail panel fields.
 2. The system displays the Platform choices (shared, alpha, beta) and the Review Checklist template for the review scope.
 3. The Author selects the affected Platforms and confirms the review metadata.
 4. The system creates one Review Record for the package and assigns a unique review identifier.
@@ -133,7 +134,7 @@ The export use case below is a proposed elaboration of `FR-EXPORT-legacy-format`
     - 1a2. The Author corrects the change reference and returns to step 1.
 - **1b. Jira is unavailable:**
     - 1b1. The dashboard reports that Jira is unavailable and offers **Enter Manually**.
-    - 1b2. The Author chooses **Enter Manually** and supplies the ticket key and change description.
+    - 1b2. The Author chooses **Enter Manually** and supplies the change reference and context once the allowed fields and verification rules are confirmed under `OI-59`.
     - 1b3. The system identifies the change context as manually entered, records Jira evidence as unavailable, and resumes at step 2.
 - **3a. The Author chooses a Platform not supported by the configuration:**
     - 3a1. The system rejects the invalid selection and lists valid options.
@@ -154,6 +155,7 @@ The export use case below is a proposed elaboration of `FR-EXPORT-legacy-format`
 **Related Use Cases:** `UC-REV-assemble-materials`: Assemble review materials.
 **Source:** [2026-11-13 client prototype walkthrough](client-meeting/client-interview-2026-11-13.md#6-what-already-works).
 **Open Issues:** The file-to-Platform rule (`OI-32`), checklist template delivery (`OI-44`), and meaning of review section (`OI-45`) remain open.
+See `OI-57` through `OI-59` for the dashboard and manual-entry decisions.
 
 ---
 
@@ -527,6 +529,7 @@ The export use case below is a proposed elaboration of `FR-EXPORT-legacy-format`
 **Secondary Actors:** Reviewer, Moderator, SVN
 **Trigger:** An authorized participant requests an export from an existing review package.
 **Description:** The system generates Sumalee's Excel Review Checklist and Word Review Record from the established templates and commits both documents with the corresponding Diff files to SVN.
+**Source:** [2026-11-20 client email summary](client-meeting/client-email-2026-11-20.md).
 
 **Preconditions:**
 
@@ -542,8 +545,9 @@ The export use case below is a proposed elaboration of `FR-EXPORT-legacy-format`
 **Main Success Scenario:**
 
 1. The participant opens an existing review package and requests an export.
-2. The system checks export eligibility and verifies that both templates and the corresponding Diff files are available.
-3. The system populates one Excel Review Checklist with Platform tabs and one Word Review Record using the review's stored evidence and Reviewer entries, as mapped below.
+2. The system checks export eligibility and verifies that both templates are available.
+3. The system validates the ticket key and confirms that the review contains at least one Changed File and the corresponding Diff.
+   The system populates one Excel Review Checklist with Platform tabs and one Word Review Record using the review's stored evidence and Reviewer entries, as mapped below.
 4. The system commits both documents and all corresponding Diff files together to `reviews/<ticket>/` through the Integration Gateway's SVN adapter.
 5. The system reports the SVN location and committed revision to the participant and audits the successful export.
 
@@ -551,11 +555,13 @@ The export use case below is a proposed elaboration of `FR-EXPORT-legacy-format`
 
 - **2a. The participant or review package is ineligible for export:**
     - 2a1. The system reports that export is unavailable and stops the request.
-- **2b. A template or required Diff file is missing:**
+- **2b. A template is missing:**
     - 2b1. The system identifies what is missing and stops the export before committing any files.
 - **3a. Required export fields are missing:**
-    - 3a1. The system identifies the missing fields and stops the export.
-    - 3a2. The participant may retry after the missing information is supplied. Draft export remains open under `OI-43`.
+    - 3a1. The system requires a ticket key and at least one Changed File with its corresponding Diff.
+    - 3a2. If any of those requirements is unmet, the system identifies what is missing and stops the export.
+    - 3a3. The participant may retry after supplying the missing data.
+    - 3a4. Reviewer fields may be blank. An export can proceed before assessment is recorded, subject to state eligibility under `OI-40`.
 - **3b. Document generation fails:**
     - 3b1. The system reports the generation failure and stops the export before committing any files.
 - **4a. SVN is unavailable or the commit fails:**
@@ -573,14 +579,14 @@ The export use case below is a proposed elaboration of `FR-EXPORT-legacy-format`
 |---|---|---|
 | SVN | File name, SVN link, revision, last author, repository | Fill automatically from the SVN evidence associated with each changed file under review. |
 | Jenkins | Jenkins build | Fill automatically from the Jenkins Build linked to the review package. |
-| Reviewer | Checklist responses and dispositions, Reviewer comments, and findings | Carry forward Reviewer entries where the template provides the corresponding field. Leave fields without a Reviewer entry blank, subject to required-field validation in extension 3a. |
+| Reviewer | Checklist responses and dispositions, Reviewer comments, and findings | Carry forward Reviewer entries where the template provides the corresponding field. Leave fields without a Reviewer entry blank. |
 
 The system marks unavailable SVN or Jenkins evidence as unavailable and applies required-field validation before committing the export.
 Exact template columns and cells remain open under `OI-41`.
 Ownership of other Review Record fields listed in `BR-review-record-fields` remains subject to client confirmation.
 
 **Related Use Cases:** `UC-REV-create-review`, `UC-REV-assemble-materials`, `UC-ASS-assess-review-section`, `UC-ASS-record-findings`, `UC-CLS-close-review`.
-**Open Issues:** See [OPEN-ISSUES.md](OPEN-ISSUES.md) for export roles (`OI-48`), eligible review states (`OI-40`), template delivery and detailed field mapping (`OI-41`, `OI-44`, `OI-46`), export timestamps or version identifiers (`OI-42`), and draft export (`OI-43`).
+**Open Issues:** See [OPEN-ISSUES.md](OPEN-ISSUES.md) for export roles (`OI-48`), eligible review states (`OI-40`), template delivery and detailed field mapping (`OI-41`, `OI-44`, `OI-46`), export timestamps or version identifiers (`OI-42`), draft export (`OI-43`), and repeat exports to an existing ticket folder (`OI-64`).
 
 ---
 

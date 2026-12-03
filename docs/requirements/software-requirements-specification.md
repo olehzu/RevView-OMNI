@@ -160,6 +160,7 @@ Most of the system's behavior is specified in [use-cases.md](use-cases.md) and i
 `FR-EXPORT-legacy-format`: When an eligible review package is exported, the system shall produce both documents in the established Excel Review Checklist and Word Review Record formats (`BR-review-package-exportable`, business-rules.md section 2.1; `CO-export-format-preserved`, section 2.4).
 Exports shall preserve the organization confirmed on [2026-11-06](client-meeting/client-interview-2026-11-06.md#5-what-is-hard-about-it): one Review Checklist spreadsheet with Platform tabs and no Code/Tools/Tests Category split, and one Review Record without separate records per Platform.
 The system shall commit both documents and the corresponding Diff files together to `reviews/<ticket>/` in SVN through the Integration Gateway, as specified by `UC-CLS-export-review-artifacts`.
+Source for the export formats and SVN destination is the [2026-11-20 client email summary](client-meeting/client-email-2026-11-20.md).
 Verification checks that both files open in their respective Office applications, carry the established fields, preserve this organization, and appear with the Diffs in the same SVN commit.
 Representative templates and detailed field mapping remain open (`OI-41`, `OI-44`, `OI-46`).
 
@@ -276,7 +277,10 @@ Review content sent to an AI tool, where AI assistance is used at all (vision-an
 
 ### 8.1 User interfaces
 
-No wireframe or prototype exists yet. Sumalee has written something up for the HTML pages and will send it ([client-interview-2026-10-09.md](client-meeting/client-interview-2026-10-09.md) section 4). AppliedAvionics has no internal accessibility or usability standard (`OI-13`, section 9.1). The user-facing surfaces implied by the MVP feature list (vision-and-scope.md section 4.3) are:
+Sumalee demonstrated a prototype of the ticket dashboard and ticket selection workflow on [2026-11-13](client-meeting/client-interview-2026-11-13.md#6-what-already-works).
+The dashboard ticket scope, filters, displayed fields, and manual-entry rules are tracked in `OI-57` through `OI-59`.
+AppliedAvionics has no internal accessibility or usability standard (`OI-13`, section 9.1).
+The MVP includes the following user-facing surfaces (vision-and-scope.md section 4.3).
 
 - A ticket tile dashboard where the Author selects a Jira Ticket and presses **Review** to start review creation and choose affected Platforms (`UC-REV-create-review`).
   The dashboard offers **Enter Manually** when Jira is unavailable.
