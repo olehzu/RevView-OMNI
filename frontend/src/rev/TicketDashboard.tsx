@@ -1,13 +1,11 @@
 import { useEffect, useState } from "react";
-import type { Platform } from "./reviewPackage";
+import { PLATFORM_ORDER, type Platform } from "./reviewPackage";
 import {
   getTicket,
   listTickets,
   ticketErrorMessage,
   type JiraTicket,
 } from "./tickets";
-
-const PLATFORMS: readonly Platform[] = ["common", "falcon", "phoenix"];
 
 function TicketDashboard() {
   const [tickets, setTickets] = useState<JiraTicket[]>([]);
@@ -121,7 +119,7 @@ function TicketDashboard() {
           <p>{reviewTicket.title}</p>
           <fieldset>
             <legend>Platforms</legend>
-            {PLATFORMS.map((platform) => (
+            {PLATFORM_ORDER.map((platform) => (
               <label className="platform-choice" key={platform}>
                 <input
                   type="checkbox"
