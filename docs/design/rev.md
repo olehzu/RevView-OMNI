@@ -617,6 +617,7 @@ _[One row per flow: the main success scenario and **every** extension this docum
 | Page: envelope error (8.2.1) | unit (Vitest) | `parseEnvelope` of a `503` error envelope returns its code, message, and source unchanged |
 | Page: API unreachable | unit (Vitest) | A rejected fetch, a body that is not JSON, or a body with neither `data` nor `error` gives `API_UNREACHABLE` |
 | Page: every extension's error code | unit (Vitest) | `messageFor` gives the Error messages table's message for each Review Creation and assembly code; `ASSEMBLY_INCOMPLETE` includes the server's message; `REVIEW_PACKAGE_NOT_FOUND` includes the review id; an unknown code gives the fallback naming the code |
+| Page: every extension's error code | unit (Vitest) | `messageFor` gives the Error messages table's message for each of the seven API codes; `ASSEMBLY_INCOMPLETE` includes the server's message; `REVIEW_PACKAGE_NOT_FOUND` includes the review id; an unknown code gives the fallback naming the code |
 | Page: step 3 grouping | unit (Vitest) | `groupDiffs` orders Platforms shared, alpha, beta and Categories code, tools, tests, keeps each Diff's Changed Files, and gives nothing for no Diffs |
 | Page: evidence (8.2.1) | unit (Vitest) | `evidenceLabel` gives "available", "unavailable", and "not read yet" for `null`; never a passing word for `unavailable` |
 | Page: choosing the package | unit (Vitest) | `initialReviewId("?review=rev-0001")` is `rev-0001`; with no parameter it is empty |

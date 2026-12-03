@@ -44,6 +44,7 @@ _Requirements cited from elsewhere keep their own identifiers: `UC-*` from [use-
 | 2026-10-04 | 0.3 | Filled in sections 2 through 11; merged with the section 2.5, 8.3, 8.5, and 9.3 content from PR #16 | Oleh Zubariev |
 | 2026-10-16 | 0.4 | Applied the 2026-10-09 client interview answers (`OI-1`, `OI-5`, `OI-13`, `OI-15`, `OI-16`, `OI-17`, `OI-19`, `OI-20`, `OI-21`); adopted the client's suggested tech stack in section 2.4; raised `OI-24` through `OI-28` for what is still assumed | Oleh Zubariev |
 | 2026-11-16 | 0.5 | Apply the 2026-11-06 package organization (issue #45); preserve remaining client questions | Ralph Castilleja |
+| 2026-12-01 | 0.6 | Filled in section 8.2 (hardware interfaces); folded the hardware-authentication question into `OI-23`; spelled the client AppliedAvionics | Valerie Valles |
 
 ---
 
@@ -238,7 +239,7 @@ classDiagram
   Moderator "1" --> "*" ReviewPackage : closes
 ```
 
-The “up to nine” limit applies to Diffs, not assessment sections (`BR-review-nine-parts`, business-rules.md section 2.1). Each Diff covers one Platform and Code/Tools/Tests Category combination touched by the change. The complete package has one Review Checklist spreadsheet with tabs for common, falcon, and phoenix, without a Category split, and one Review Record without a Platform split (`BR-review-package-required`; [2026-11-06 client answers](client-meeting/client-interview-2026-11-06.md#5-what-is-hard-about-it)). `0..9` allows a package still in preparation to have no Diffs; it does not establish that a complete code review may omit Changed Files. The template and treatment of unaffected Platform tabs remain to be confirmed (`OI-44`). `ReviewSection` is retained for the existing assessment use cases; its relationship to a Platform tab is unresolved (`OI-45`), so the model does not equate them. `ReviewComment` is named for the glossary's term (project-glossary.md, Review Comment); [use-cases.md](use-cases.md) specifies the same concept under the name "finding" (`UC-ASS-record-findings`, `UC-ASS-assess-review-section`). This is the same kind of mismatch flagged in section 6, one term should win and the other document should be updated to match.
+The “up to nine” limit applies to Diffs, not assessment sections (`BR-review-nine-parts`, business-rules.md section 2.1). Each Diff covers one Platform and Code/Tools/Tests Category combination touched by the change. The complete package has one Review Checklist spreadsheet with tabs for shared, alpha, and beta, without a Category split, and one Review Record without a Platform split (`BR-review-package-required`; [2026-11-06 client answers](client-meeting/client-interview-2026-11-06.md#5-what-is-hard-about-it)). `0..9` allows a package still in preparation to have no Diffs; it does not establish that a complete code review may omit Changed Files. The template and treatment of unaffected Platform tabs remain to be confirmed (`OI-44`). `ReviewSection` is retained for the existing assessment use cases; its relationship to a Platform tab is unresolved (`OI-45`), so the model does not equate them. `ReviewComment` is named for the glossary's term (project-glossary.md, Review Comment); [use-cases.md](use-cases.md) specifies the same concept under the name "finding" (`UC-ASS-record-findings`, `UC-ASS-assess-review-section`). This is the same kind of mismatch flagged in section 6, one term should win and the other document should be updated to match.
 
 ### 7.2 Data dictionary
 
@@ -282,7 +283,9 @@ The UI framework is React (`CO-frontend-language`, section 2.4). Which specific 
 
 ### 8.2 Hardware interfaces
 
-None. RevView/OMNI is a web application with no hardware interface of its own.
+None. RevView/OMNI is a web application with no direct hardware interface of its own. It interacts with users through a browser and with Jira, SVN, and Jenkins through their software interfaces (section 8.3). It does not communicate directly with the avionics targets called Platforms in the [project glossary](project-glossary.md); Platforms organize review evidence. Build and test results are retrieved through Jenkins, rather than by communicating with target or test hardware. Server and client hardware belong to the operating environment (section 2.3).
+
+The client has an existing sign-on mechanism (`OI-21`, `SI-identity-provider`). Its protocol and any smart-card or hardware-security-token requirements remain open under `OI-23` in [OPEN-ISSUES.md](OPEN-ISSUES.md). Such an authentication requirement does not by itself imply a direct device interface; confirm the integration boundary with AppliedAvionics IT before specifying one.
 
 ### 8.3 Software interfaces
 
