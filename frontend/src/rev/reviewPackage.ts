@@ -20,6 +20,7 @@ export type Evidence = "available" | "unavailable" | null;
 
 export const PLATFORM_ORDER = ["shared", "alpha", "beta"] as const;
 export type Platform = (typeof PLATFORM_ORDER)[number];
+export type Platform = "shared" | "alpha" | "beta";
 export type Category = "code" | "tools" | "tests";
 
 export interface ChangedFile {
@@ -107,6 +108,7 @@ const STATUSES: readonly unknown[] = [
 const EVIDENCE: readonly unknown[] = ["available", "unavailable", null];
 
 /** The known Platforms and Categories, in display order (step 3). */
+const PLATFORM_ORDER: readonly Platform[] = ["shared", "alpha", "beta"];
 const CATEGORY_ORDER: readonly Category[] = ["code", "tools", "tests"];
 
 /**
