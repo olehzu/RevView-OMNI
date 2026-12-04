@@ -29,7 +29,7 @@ _[One paragraph: what this area does, which components of the architecture-of-re
 
 Review Preparation creates a Review Package from an Author-selected Jira Ticket, records the Author and affected Platforms, and then assembles the ticket context and review evidence. It is the `REV` area's Review Preparation component ([use case areas](architectural-design.md#52-use-case-areas-and-components)); Jira, SVN, and Jenkins are reached only through Integration Gateway adapters (section 8.2.4).
 
-**v0.1.0 implementation boundary:** the review-package page and assembly endpoint use seeded Synthetic Data, fake SVN/Jenkins/Jira adapters, and an in-memory repository. The Jira-to-review creation slice now replaces the fixture-only entry point. The PostgreSQL repository required by `CO-database` remains a later persistence step. The developer-machine slice uses a server-configured synthetic Author and Synthetic Data. Sign-in and authorization land with `SEC-authenticated-access` after AppliedAvionics IT answers `OI-23`.
+**v0.1.0 implementation boundary:** the review-package page and assembly endpoint use seeded Synthetic Data, fake SVN/Jenkins/Jira adapters, and a durable PostgreSQL repository configured by `REVVIEW_DATABASE_URL`. The Jira-to-review creation slice now replaces the fixture-only entry point. The developer-machine slice uses a server-configured synthetic Author and Synthetic Data. Sign-in and authorization land with `SEC-authenticated-access` after AppliedAvionics IT answers `OI-23`.
 
 **Package shape.** The shape follows the 2026-11-06 meeting (`OI-31`, `OI-36`), now reflected in specification section 7.1 and business-rules.md section 2.1 (PR #55). A package has one Review Checklist with Platform tabs, one Review Record, and one Diff per Platform × Code/Tools/Tests Category the change touches, up to nine. The template and treatment of unaffected tabs remain open (`OI-44`); creation must use configured template data and must not claim an unavailable template is ready.
 
@@ -117,8 +117,8 @@ classDiagram
 - `backend/app/integration/common.py`, `svn.py`, and `jenkins.py` (reused): shared integration failure and existing adapter contracts.
 - Author identity comes from server configuration for the local Synthetic Data slice. When `SEC-authenticated-access` lands, the Application uses the authenticated principal and enforces the endpoint permissions below. The request body carries only ticket and Platform selections.
 - `backend/app/errors.py` and `backend/app/main.py` (reused): use the existing trust-boundary envelope for Jira, validation, authorization, and unexpected failures.
-- `backend/app/audit.py` (new) and the PostgreSQL repository (extended): persist the package-creation Audit Event with the package and Review Record.
-- The adapters and repository are FastAPI dependencies so tests can substitute fakes. A PostgreSQL driver is not named or added until a person confirms the dependency, as required by the team charter.
+- `backend/app/audit.py` (new) and the durable repository (extended): persist the package-creation Audit Event with the package and Review Record.
+- The adapters and repository are FastAPI dependencies so tests can substitute fakes. The approved PostgreSQL driver is `psycopg[binary]`.
 
 ### The review package page (issue #51)
 
@@ -503,7 +503,7 @@ _[Only the decisions a reader could not recover from the code. **Each one names 
 
 **Assembly proceeds only on exactly one SVN Branch whose name contains the ticket key.** None, or several, gives `409 ASSEMBLY_INCOMPLETE` (branch). When several match, the author should choose (`OI-29`); that choice is not built in v0.1.0, and the fixture has exactly one match. Rejected: taking the first match, which would silently assemble evidence from the wrong branch.
 
-**The v0.1.0 fixture store stays in memory; review creation uses PostgreSQL behind the repository interface.** Rejected: keeping newly created Reviews in memory, because `CO-database` requires PostgreSQL for Review data and an in-memory id cannot provide durable uniqueness or atomic audit recording.
+**The application uses durable PostgreSQL behind the repository interface.** Rejected: keeping newly created Reviews in memory, because `CO-database` requires durable Review data and an in-memory id cannot provide restart survival, multi-user coordination, or atomic audit recording.
 
 **`project_ticket` is the selected Jira Ticket key; project authorization is derived from the Jira Ticket.** Rejected: trusting a separate client-supplied project value, which could disagree with the selected ticket. The project is resolved through the read-only Jira adapter.
 
@@ -546,7 +546,7 @@ _[Only the decisions a reader could not recover from the code. **Each one names 
 - Timestamps are UTC ISO 8601 with `Z`.
 - Envelope handlers for validation errors (`VALIDATION_FAILED`), unknown routes (`NOT_FOUND`), a method a route does not allow (`405 METHOD_NOT_ALLOWED`), any other HTTP error (`REQUEST_FAILED`), and unexpected errors (`INTERNAL_ERROR`), with safe messages.
 - Log one line per assembly (review id, outcome, code), never diff or source content.
-- Assemblies run one at a time (a lock), so two requests cannot both pass PRE-1 and overwrite each other (section 8.2.8); the in-memory store has no transactions.
+- Assemblies run one at a time (a lock), so two requests cannot both pass PRE-1 and overwrite each other (section 8.2.8); PostgreSQL transactions protect each aggregate update.
 
 ## Data model
 
@@ -677,7 +677,7 @@ _[What this design could not settle and who can, and what could go wrong that yo
 - **A package in "Pending build validation" (4a1) is a dead end in v0.1.0.** Assemble is disabled, the API refuses a re-run past "In preparation" (PRE-1), and 4a2 (the Author running the build) is not built, so nothing moves the package on. The demo fixture never reaches 4a1. Whether 4a2 comes next is a question for Sumalee.
 - **The page's rendering is not tested automatically** until a component-testing library is confirmed; the manual check covers it.
 - **Out of scope for v0.1.0:** 2a2 (alternate change set, `OI-38`), 4a2 (the author running a build), 5a2 (template recovery, pending `OI-54`), the author choosing among several branches or builds, merged-in work (`OI-30`), test and tools reviews (`OI-37`), real Jira, SVN, and Jenkins, re-running assembly once past "In preparation", and exporting the Review Checklist and Review Record.
-- **PostgreSQL dependency:** The team must confirm a driver before adding it. Creation uses PostgreSQL for the transactional package, Review Record, and Audit Event write, including in the local slice.
+- **Database driver dependency:** `psycopg[binary]` is the approved PostgreSQL driver. The deployment must provide `REVVIEW_DATABASE_URL`; no connection string or credential is stored in the repository.
 - **Dashboard scope and fields follow the approved MVP assumptions.** `OI-57` and `OI-58` record the Owner and Status filters, ticket tile fields, and detail-panel fields. The implementation uses the Synthetic Data Jira adapter until sandbox integration is configured.
 - **Enter Manually is implemented for the approved MVP fields.** The fallback accepts the ticket key, title, description, and change context, records Jira evidence as unavailable, and marks the package entry mode as manual. `OI-59` and the [MVP contract](../requirements/mvp-contract-2026-12-04.md) define the boundary.
 - **Configuration storage is not specified:** `ReviewConfigurationProvider` is the Application boundary for Platform and template configuration; its internal source can be chosen during implementation without adding a separate service or changing the client-facing contract.

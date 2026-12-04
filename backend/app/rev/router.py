@@ -20,6 +20,7 @@ from app.integration.svn_cli import CliSvnAdapter, settings_from_environment
 from app.rev import fixtures
 from app.rev.assembly import AssemblyService, ReviewPackageNotFound
 from app.rev.models import (
+    AuditEvent,
     Evidence,
     JiraSnapshot,
     Platform,
@@ -27,23 +28,25 @@ from app.rev.models import (
     ReviewPackageStatus,
     ReviewRecord,
 )
-from app.rev.repository import ReviewPackageRepository
+from app.rev.repository import PostgresReviewPackageRepository, ReviewPackageStore
 
 # Read once at startup; a missing required setting stops the Application (8.2.6).
 _svn_settings = settings_from_environment()
 
-# Seeded at startup with synthetic data for the developer-machine slice.
-_repository = ReviewPackageRepository()
-_repository.save(fixtures.review_package())
-for package in fixtures.listing_review_packages():
-    _repository.save(package)
-if _svn_settings is not None:
-    # Demo: one package per fake ticket in the local SVN sandbox.
-    for package in fixtures.sandbox_review_packages():
-        _repository.save(package)
+_repository: PostgresReviewPackageRepository | None = None
 
 
-def get_repository() -> ReviewPackageRepository:
+def get_repository() -> PostgresReviewPackageRepository:
+    global _repository
+    if _repository is None:
+        _repository = PostgresReviewPackageRepository()
+        if not _repository.list():
+            _repository.save(fixtures.review_package())
+            for package in fixtures.listing_review_packages():
+                _repository.save(package)
+            if _svn_settings is not None:
+                for package in fixtures.sandbox_review_packages():
+                    _repository.save(package)
     return _repository
 
 
@@ -66,7 +69,7 @@ def get_jira_adapter() -> JiraAdapter:
     return _jira_adapter
 
 
-Repository = Annotated[ReviewPackageRepository, Depends(get_repository)]
+Repository = Annotated[ReviewPackageStore, Depends(get_repository)]
 
 router = APIRouter(prefix="/api/v1/review-packages")
 
@@ -148,6 +151,7 @@ def create_review_package(
 ) -> dict[str, Any]:
     """Create a package from a verified Jira Ticket or manual fallback."""
     manual = request.entry_mode == "manual"
+    mode: Literal["jira", "manual"] = "manual" if manual else "jira"
     if manual:
         if not request.ticket_key or not request.manual_title or not request.manual_description:
             raise AppError(
@@ -175,7 +179,6 @@ def create_review_package(
         )
         ticket_key = snapshot.key
         evidence = Evidence.UNAVAILABLE
-        mode = "manual"
     else:
         if not request.ticket_key:
             raise AppError(422, "VALIDATION_FAILED", "A Jira Ticket key is required.")
@@ -204,7 +207,6 @@ def create_review_package(
         )
         ticket_key = ticket.key
         evidence = Evidence.AVAILABLE
-        mode = "jira"
 
     selected_platforms = snapshot.platforms
     if not selected_platforms:
@@ -223,7 +225,16 @@ def create_review_package(
             jira_ticket_key=ticket_key,
         ),
     )
-    repository.save(package)
+    repository.save_with_audit(
+        package,
+        AuditEvent(
+            id=f"audit-{uuid4().hex[:12]}",
+            action="review_created",
+            actor="synthetic.author",
+            occurred_at=datetime.now(UTC),
+            details={"entry_mode": mode, "jira_ticket_key": ticket_key},
+        ),
+    )
     return _envelope(package)
 
 

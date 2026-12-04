@@ -11,6 +11,7 @@ requires-python = ">=3.13"
 # Exact versions, so the pull request checks install what each laptop runs.
 dependencies = [
     "fastapi==0.162.0",
+    "psycopg[binary]==3.2.3",
     "uvicorn==0.54.0",
 ]
 

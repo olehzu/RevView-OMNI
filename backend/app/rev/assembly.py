@@ -23,7 +23,7 @@ from app.rev.models import (
     ReviewPackageStatus,
     ReviewRecord,
 )
-from app.rev.repository import ReviewPackageRepository
+from app.rev.repository import ReviewPackageStore
 
 logger = logging.getLogger(__name__)
 
@@ -86,7 +86,7 @@ def classify(path: str) -> tuple[Platform, Category]:
 class AssemblyService:
     def __init__(
         self,
-        repository: ReviewPackageRepository,
+        repository: ReviewPackageStore,
         svn: SvnAdapter,
         jenkins: JenkinsAdapter,
     ) -> None:

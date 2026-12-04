@@ -77,6 +77,49 @@ class ReviewRecord(BaseModel):
     jira_ticket_key: str
 
 
+class ReviewerAssignment(BaseModel):
+    reviewer: str
+    status: Literal["assigned", "accepted", "declined"] = "assigned"
+
+
+class ReviewComment(BaseModel):
+    id: str
+    author: str
+    body: str
+    created_at: datetime
+
+
+class ReviewFinding(BaseModel):
+    id: str
+    author: str
+    description: str
+    disposition: str | None = None
+    created_at: datetime
+
+
+class ReviewNotification(BaseModel):
+    id: str
+    recipient: str
+    event: str
+    sent_at: datetime | None = None
+
+
+class ReviewExport(BaseModel):
+    id: str
+    svn_revision: str
+    exported_at: datetime
+    checklist_file: str
+    record_file: str
+
+
+class AuditEvent(BaseModel):
+    id: str
+    action: str
+    actor: str
+    occurred_at: datetime
+    details: dict[str, str] = Field(default_factory=dict)
+
+
 class MissingMaterial(BaseModel):
     """A gap flagged for the author (extension 2a1, POST-2)."""
 
@@ -101,6 +144,12 @@ class ReviewPackage(BaseModel):
     review_checklist: ReviewChecklist | None = None
     review_record: ReviewRecord | None = None
     missing: list[MissingMaterial] = Field(default_factory=list)
+    reviewer_assignments: list[ReviewerAssignment] = Field(default_factory=list)
+    comments: list[ReviewComment] = Field(default_factory=list)
+    findings: list[ReviewFinding] = Field(default_factory=list)
+    notifications: list[ReviewNotification] = Field(default_factory=list)
+    exports: list[ReviewExport] = Field(default_factory=list)
+    audit_events: list[AuditEvent] = Field(default_factory=list)
 
 
 class JiraSnapshot(BaseModel):
