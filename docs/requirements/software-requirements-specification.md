@@ -3,7 +3,7 @@
 **Project:** RevView/OMNI
 **Team:** Team 8
 **Client:** Sumalee Rodolph, AppliedAvionics
-**Version:** 0.4
+**Version:** 0.7
 
 ---
 
@@ -45,6 +45,7 @@ _Requirements cited from elsewhere keep their own identifiers: `UC-*` from [use-
 | 2026-10-16 | 0.4 | Applied the 2026-10-09 client interview answers (`OI-1`, `OI-5`, `OI-13`, `OI-15`, `OI-16`, `OI-17`, `OI-19`, `OI-20`, `OI-21`); adopted the client's suggested tech stack in section 2.4; raised `OI-24` through `OI-28` for what is still assumed | Oleh Zubariev |
 | 2026-11-16 | 0.5 | Apply the 2026-11-06 package organization (issue #45); preserve remaining client questions | Ralph Castilleja |
 | 2026-12-01 | 0.6 | Filled in section 8.2 (hardware interfaces); folded the hardware-authentication question into `OI-23`; spelled the client AppliedAvionics | Valerie Valles |
+| 2026-12-04 | 0.7 | Added `SI-svn-write` and a write interface to `DE-svn-interface`, which `UC-CLS-export-review-artifacts` needs to commit its artifacts (`OI-65`) | Oleh Zubariev |
 
 ---
 
@@ -130,7 +131,7 @@ Business-level assumptions and dependencies (`AS-*`) are maintained in [vision-a
 - `DE-sandbox-jira-seat-limit`: The sandbox Jira instance depends on Atlassian's free tier, which supports up to ten users at no cost (vision-and-scope.md section 1.3, reference R1, section 12.3). The student team and sponsor accounts must fit within that limit.
 - `DE-sandbox-self-hosted-svn-jenkins`: The sandbox SVN and Jenkins instances depend on the team self-hosting them on a small cloud or university-provided VM (same reference, section 12.3); their availability is the team's own responsibility, not AppliedAvionics'.
 - `DE-jira-interface`: Review context assembly depends on an approved read interface to the applicable Jira instance.
-- `DE-svn-interface`: File, revision, and diff assembly depends on an approved read interface to the applicable SVN instance.
+- `DE-svn-interface`: File, revision, and diff assembly depends on an approved read interface to the applicable SVN instance, and exporting review artifacts (`SI-svn-write`) depends on an approved write interface to the review folder in that instance; whether AppliedAvionics can provide a write-capable account is tracked as `OI-65`.
 - `DE-jenkins-interface`: Build and test evidence depends on an approved read interface to the applicable Jenkins instance.
 - `DE-identity-interface`: Authenticated internal access depends on AppliedAvionics' existing sign-on mechanism, which Sumalee confirmed exists ("I think we have one", `OI-21`). Which mechanism it is, and the protocol RevView/OMNI integrates through, are not yet known; tracked as `OI-23`.
 - `DE-notification-interface`: Email notification depends on an AppliedAvionics-approved email service; which service, and how the system is permitted to send through it, are not yet known. Tracked as `OI-28`. In-app notification depends on nothing outside the system.
@@ -300,6 +301,7 @@ The client has an existing sign-on mechanism (`OI-21`, `SI-identity-provider`). 
 
 - `SI-jira-read`: The system shall read ticket identity and approved change context from Jira through an adapter whose endpoint and credentials are configured per environment; when Jira is unavailable, the review package shall identify Jira evidence as unavailable rather than current.
 - `SI-svn-read`: The system shall read changed files, revisions, repository references, and SVN-generated diffs through an adapter whose endpoint and credentials are configured per environment; when SVN is unavailable, the review package shall not be marked ready.
+- `SI-svn-write`: The system shall commit exported review artifacts to SVN only under `reviews/<ticket>/`, where `<ticket>` is the Jira Ticket key, creating `reviews/` and that folder when they are missing, through an adapter whose endpoint and credentials are configured per environment, and shall report an export as successful only after SVN confirms the commit (`UC-CLS-export-review-artifacts`, `FR-EXPORT-legacy-format`). It writes nowhere else in SVN.
 - `SI-jenkins-read`: The system shall read build and test status from Jenkins when a selected review section requires that evidence, and shall trigger a build when the author requests one (`UC-REV-assemble-materials` extension 4a); an unavailable Jenkins result shall be recorded as unavailable rather than passing.
 - `SI-identity-provider`: The system shall authenticate users through AppliedAvionics' existing sign-on mechanism (`OI-21`) rather than an account system of its own. Which mechanism and protocol must be confirmed before implementation; tracked as `OI-23`.
 
