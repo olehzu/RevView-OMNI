@@ -123,7 +123,7 @@ The following are out of scope for this document because they are not yet confir
 
 - **`BR-svn-diff-required`:** A formal code review's diff file must be generated from SVN, since an SVN-generated diff is a required review artifact.
   **Source:** RevView/OMNI Review Helper Application Concept document, Section 8.
-- **`BR-review-package-exportable`:** Review records and checklists must remain producible and exportable in their original file format (Excel/CSV) so the existing review package can still be generated for audits.
+- **`BR-review-package-exportable`:** Review records and checklists must remain producible and exportable in the established formats (Excel for the Review Checklist and Word for the Review Record) so the existing review package can still be generated for audits.
   **Source:** same document, Sections 7–8.
 - **`BR-diff-checklist-match`:** Every file included in a review's diff must match the files listed in that review's checklist.
   **Source:** same document, Section 7.3.

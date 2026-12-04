@@ -42,6 +42,7 @@ class ChangedFile(BaseModel):
     path: str
     revision: str | None
     repository_link: str
+    last_author: str | None = None
 
 
 class Diff(BaseModel):

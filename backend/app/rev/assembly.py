@@ -268,6 +268,7 @@ def _diffs(svn_files: list[SvnChangedFile]) -> list[Diff]:
                         path=f.path,
                         revision=f.revision or None,
                         repository_link=f.repository_link,
+                        last_author=f.last_author,
                     )
                     for f in files
                 ],

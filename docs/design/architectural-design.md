@@ -283,7 +283,7 @@ _Example:]_
 | (cross-cutting) | Identity | Maps an authenticated internal identity to application roles and review assignments | Approved Identity Service | provisional |
 | (cross-cutting) | Notification | Sends reviewer and moderator notifications and records their delivery outcome | Approved Notification Service | provisional |
 | (cross-cutting) | Artifact Management | Stores and retrieves diffs, checklists, review records, and build evidence with provenance | Artifact Store, Review Database | provisional |
-| (cross-cutting) | Export | Produces client-compatible Excel/CSV review records and checklists | Artifact Management, Review Database | provisional |
+| (cross-cutting) | Export | Generates the Excel Review Checklist and Word Review Record and commits them with the Diffs through the Integration Gateway | Artifact Management, Review Database, Integration Gateway | provisional |
 
 _[Check before Checkpoint 1: every area in your use case file appears in the first column, and every external system in section 3 appears in some Depends on cell.]_
 

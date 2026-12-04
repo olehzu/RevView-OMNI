@@ -106,6 +106,7 @@ def test_main_flow_assembles_the_fixture_package(world: World):
         for changed in diff["changed_files"]:
             assert changed["revision"]
             assert changed["repository_link"]
+            assert changed["last_author"] == "j.rivera"
             assert f"Index: {changed['path']}" in diff["diff"]
 
     # BR-diff-checklist-match: each tab lists exactly its Platform's Diff files.
