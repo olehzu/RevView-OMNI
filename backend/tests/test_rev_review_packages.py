@@ -173,6 +173,15 @@ def test_package_before_assembly_has_no_evidence_fetched(world: World):
     assert data["diffs"] == []
 
 
+def test_package_index_lists_packages_in_review_id_order(world: World):
+    response = world.client.get("/api/v1/review-packages")
+
+    assert response.status_code == 200
+    assert [item["review_id"] for item in response.json()["data"]] == [
+        fixtures.REVIEW_ID
+    ]
+
+
 # --- Extension 2a1: a Changed File has no Revision -------------------------------
 
 

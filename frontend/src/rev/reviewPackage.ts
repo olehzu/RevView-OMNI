@@ -84,6 +84,10 @@ function resource(reviewId: string): string {
   return `/review-packages/${encodeURIComponent(reviewId)}`;
 }
 
+function collectionResource(): string {
+  return "/review-packages";
+}
+
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -216,6 +220,26 @@ export function getReviewPackage(
   fetchFn?: Fetch,
 ): Promise<ApiResult<ReviewPackage>> {
   return reviewPackageResult(request("GET", resource(reviewId), fetchFn));
+}
+
+/** Loads the package index used by the review workspace sidebar and landing page. */
+export function listReviewPackages(
+  fetchFn?: Fetch,
+): Promise<ApiResult<ReviewPackage[]>> {
+  return request("GET", collectionResource(), fetchFn).then((result) => {
+    if (!result.ok) return result;
+    if (Array.isArray(result.data) && result.data.every(isReviewPackage)) {
+      return { ok: true, data: result.data };
+    }
+    return {
+      ok: false,
+      error: {
+        code: API_UNREACHABLE,
+        message: "The response was not a review package list.",
+        source: null,
+      },
+    };
+  });
 }
 
 /** Assembles the review materials (steps 1 to 6). */

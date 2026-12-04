@@ -1,4 +1,4 @@
-import { type SubmitEvent, useState } from "react";
+import { type SubmitEvent, useEffect, useState } from "react";
 import type { ApiError } from "../api";
 import { messageFor } from "../errors";
 import {
@@ -43,9 +43,7 @@ function ReviewPackagePage() {
   const [errors, setErrors] = useState<ShownError[]>([]);
   const [busy, setBusy] = useState(false);
 
-  async function load(event: SubmitEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const id = reviewId.trim();
+  async function loadPackage(id: string) {
     if (id === "" || busy) {
       return;
     }
@@ -58,6 +56,18 @@ function ReviewPackagePage() {
       setErrors([shown(result.error, id)]);
     }
     setBusy(false);
+  }
+
+  useEffect(() => {
+    const id = initialReviewId(window.location.search).trim();
+    if (id !== "") {
+      void loadPackage(id);
+    }
+  }, []);
+
+  async function load(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    await loadPackage(reviewId.trim());
   }
 
   async function assemble() {
@@ -92,9 +102,20 @@ function ReviewPackagePage() {
   }
 
   return (
-    <>
-      <h1>Review package</h1>
-      <form className="review-id-form" onSubmit={load}>
+    <div className="page-shell">
+      <div className="page-heading">
+        <div>
+          <a className="back-link" href="/">
+            ← All review packages
+          </a>
+          <p className="eyebrow">Review workspace</p>
+          <h1>Review package</h1>
+          <p className="muted">
+            Inspect source evidence and assemble the package for review.
+          </p>
+        </div>
+      </div>
+      {/* <form className="review-id-form" onSubmit={load}>
         <label htmlFor="review-id">Review id</label>
         <input
           id="review-id"
@@ -103,9 +124,9 @@ function ReviewPackagePage() {
           autoComplete="off"
         />
         <button type="submit" disabled={busy || reviewId.trim() === ""}>
-          Load
+          {busy ? "Loading..." : "Load"}
         </button>
-      </form>
+      </form> */}
 
       {errors.map((e, i) => (
         <div className="error" role="alert" key={i}>
@@ -123,7 +144,7 @@ function ReviewPackagePage() {
           onAssemble={() => void assemble()}
         />
       )}
-    </>
+    </div>
   );
 }
 

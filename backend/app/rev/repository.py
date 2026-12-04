@@ -17,6 +17,16 @@ class ReviewPackageRepository:
             package = self._packages.get(review_id)
             return package.model_copy(deep=True) if package else None
 
+    def list(self) -> list[ReviewPackage]:
+        """Return an isolated snapshot in stable review-id order."""
+        with self._lock:
+            return [
+                package.model_copy(deep=True)
+                for package in sorted(
+                    self._packages.values(), key=lambda item: item.review_id
+                )
+            ]
+
     def save(self, package: ReviewPackage) -> None:
         with self._lock:
             self._packages[package.review_id] = package.model_copy(deep=True)

@@ -22,6 +22,8 @@ _svn_settings = settings_from_environment()
 # Seeded at startup, because UC-REV-create-review is not built yet.
 _repository = ReviewPackageRepository()
 _repository.save(fixtures.review_package())
+for package in fixtures.listing_review_packages():
+    _repository.save(package)
 if _svn_settings is not None:
     # Demo: one package per fake ticket in the local SVN sandbox.
     for package in fixtures.sandbox_review_packages():
@@ -51,6 +53,12 @@ router = APIRouter(prefix="/api/v1/review-packages")
 
 def _envelope(package: ReviewPackage) -> dict[str, Any]:
     return {"data": package.model_dump(mode="json")}
+
+
+@router.get("")
+def list_review_packages(repository: Repository) -> dict[str, Any]:
+    """Return the review package summaries used by the package index."""
+    return {"data": [package.model_dump(mode="json") for package in repository.list()]}
 
 
 @router.post("/{review_id}/assembly")

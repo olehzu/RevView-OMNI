@@ -9,7 +9,15 @@ from datetime import UTC, datetime
 
 from app.integration.jenkins import JenkinsBuild
 from app.integration.svn import SvnChangedFile
-from app.rev.models import ReviewPackage, ReviewPackageStatus
+from app.rev.models import (
+    Category,
+    ChangedFile,
+    Diff,
+    Evidence,
+    Platform,
+    ReviewPackage,
+    ReviewPackageStatus,
+)
 
 REVIEW_ID = "rev-0001"
 JIRA_TICKET_KEY = "SYN-1"
@@ -22,6 +30,50 @@ def review_package() -> ReviewPackage:
         status=ReviewPackageStatus.IN_PREPARATION,
         jira_ticket_key=JIRA_TICKET_KEY,
     )
+
+
+def listing_review_packages() -> list[ReviewPackage]:
+    """Ten additional synthetic rows for the package index demo."""
+    statuses = [
+        ReviewPackageStatus.MATERIALS_ASSEMBLED,
+        ReviewPackageStatus.PENDING_BUILD_VALIDATION,
+        ReviewPackageStatus.IN_PREPARATION,
+    ]
+    packages: list[ReviewPackage] = []
+    for number in range(2, 12):
+        status = statuses[(number - 2) % len(statuses)]
+        ticket = f"SYN-{number:02d}"
+        path = f"code/shared/branches/{ticket}/src/module_{number}.py"
+        packages.append(
+            ReviewPackage(
+                review_id=f"rev-{number:04d}",
+                status=status,
+                jira_ticket_key=ticket,
+                svn_branch=f"{ticket}-change",
+                svn_evidence=Evidence.AVAILABLE,
+                jenkins_evidence=(
+                    Evidence.AVAILABLE
+                    if status != ReviewPackageStatus.IN_PREPARATION
+                    else None
+                ),
+                diffs=[
+                    Diff(
+                        platform=Platform.SHARED,
+                        category=Category.CODE,
+                        diff=f"Index: {path}\n@@ -1 +1 @@\n-module_{number}\n+module_{number}_updated\n",
+                        changed_files=[
+                            ChangedFile(
+                                path=path,
+                                revision=str(1100 + number),
+                                repository_link=f"https://svn.example.invalid/repo/{path}",
+                                last_author="synthetic.author",
+                            )
+                        ],
+                    )
+                ],
+            )
+        )
+    return packages
 
 
 def changed_file(
