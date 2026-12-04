@@ -10,14 +10,22 @@ from fastapi import APIRouter, Depends
 
 from app.integration.jenkins import FakeJenkinsAdapter, JenkinsAdapter
 from app.integration.svn import FakeSvnAdapter, SvnAdapter
+from app.integration.svn_cli import CliSvnAdapter, settings_from_environment
 from app.rev import fixtures
 from app.rev.assembly import AssemblyService, ReviewPackageNotFound
 from app.rev.models import ReviewPackage
 from app.rev.repository import ReviewPackageRepository
 
+# Read once at startup; a missing required setting stops the Application (8.2.6).
+_svn_settings = settings_from_environment()
+
 # Seeded at startup, because UC-REV-create-review is not built yet.
 _repository = ReviewPackageRepository()
 _repository.save(fixtures.review_package())
+if _svn_settings is not None:
+    # Demo: one package per fake ticket in the local SVN sandbox.
+    for package in fixtures.sandbox_review_packages():
+        _repository.save(package)
 
 
 def get_repository() -> ReviewPackageRepository:
@@ -25,11 +33,15 @@ def get_repository() -> ReviewPackageRepository:
 
 
 def get_svn_adapter() -> SvnAdapter:
+    if _svn_settings is not None:
+        return CliSvnAdapter(_svn_settings)
     return FakeSvnAdapter(branches=fixtures.svn_branches())
 
 
 def get_jenkins_adapter() -> JenkinsAdapter:
-    return FakeJenkinsAdapter(builds=fixtures.jenkins_builds())
+    return FakeJenkinsAdapter(
+        builds=fixtures.jenkins_builds() + fixtures.sandbox_jenkins_builds()
+    )
 
 
 Repository = Annotated[ReviewPackageRepository, Depends(get_repository)]

@@ -25,6 +25,8 @@ export interface ChangedFile {
   path: string;
   revision: string | null;
   repository_link: string;
+  /** The SVN author of the file's latest Revision; `null` when SVN has none. */
+  last_author: string | null;
 }
 
 export interface Diff {
@@ -126,7 +128,8 @@ function isChangedFile(v: unknown): boolean {
     isObject(v) &&
     isString(v.path) &&
     isStringOrNull(v.revision) &&
-    isString(v.repository_link)
+    isString(v.repository_link) &&
+    isStringOrNull(v.last_author)
   );
 }
 

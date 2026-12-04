@@ -24,13 +24,16 @@ def review_package() -> ReviewPackage:
     )
 
 
-def changed_file(path: str, revision: str | None = "1042") -> SvnChangedFile:
-    """A Changed File with a synthetic repository link and diff."""
+def changed_file(
+    path: str, revision: str | None = "1042", last_author: str | None = "j.rivera"
+) -> SvnChangedFile:
+    """A Changed File with a synthetic repository link, diff, and last author."""
     link = f"https://svn.example.invalid/repo/{path}"
     return SvnChangedFile(
         path=path,
         revision=revision,
         repository_link=f"{link}?p={revision}" if revision else link,
+        last_author=last_author,
         diff=(
             f"Index: {path}\n"
             "===================================================================\n"
@@ -103,4 +106,42 @@ def jenkins_builds() -> list[JenkinsBuild]:
             "SUCCESS",
             datetime(2026, 11, 6, 9, 0, 0, tzinfo=UTC),
         ),
+    ]
+
+
+# The local SVN sandbox demo (sandbox/svn/create_repo.py): one review package per fake
+# ticket, and Jenkins Builds for TKT-1001's branch. Jenkins stays a fake.
+SANDBOX_TICKETS = {
+    "rev-1001": "TKT-1001",  # main path
+    "rev-1002": "TKT-1002",  # one Platform only
+    "rev-1003": "TKT-1003",  # no branch
+    "rev-1004": "TKT-1004",  # two branches
+}
+
+
+def sandbox_review_packages() -> list[ReviewPackage]:
+    return [
+        ReviewPackage(
+            review_id=review_id,
+            status=ReviewPackageStatus.IN_PREPARATION,
+            jira_ticket_key=key,
+        )
+        for review_id, key in SANDBOX_TICKETS.items()
+    ]
+
+
+def sandbox_jenkins_builds() -> list[JenkinsBuild]:
+    return [
+        JenkinsBuild(
+            build_number=number,
+            name=f"Synthetic alpha build TKT-1001 #{number}",
+            description="Synthetic build",
+            branch_parameter="TKT-1001-timer-fix",
+            result=result,
+            built_at=built_at,
+        )
+        for number, result, built_at in [
+            (101, "FAILURE", datetime(2026, 11, 18, 15, 10, 0, tzinfo=UTC)),
+            (102, "SUCCESS", datetime(2026, 11, 19, 16, 25, 0, tzinfo=UTC)),
+        ]
     ]

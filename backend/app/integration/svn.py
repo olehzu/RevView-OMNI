@@ -21,6 +21,8 @@ class SvnChangedFile:
     repository_link: str
     diff: str
     """The SVN-generated diff output for this file (``BR-svn-diff-required``)."""
+    last_author: str | None = None
+    """The SVN author of the file's latest Revision on the branch, or ``None`` when SVN has none."""
 
 
 class SvnAdapter(Protocol):
