@@ -1,0 +1,24 @@
+databases:
+  - name: revview-omni-postgres
+    plan: basic-256mb
+    databaseName: revview
+    user: revview
+
+services:
+  - type: web
+    name: revview-omni
+    runtime: docker
+    plan: starter
+    branch: main
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/v1/health
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: REVVIEW_DATABASE_URL
+        fromDatabase:
+          name: revview-omni-postgres
+          property: connectionString
+      - key: REVVIEW_SVN_ADAPTER
+        value: cli
+      - key: REVVIEW_SVN_URL
+        value: file:///app/sandbox-repo

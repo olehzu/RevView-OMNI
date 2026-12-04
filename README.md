@@ -1,6 +1,25 @@
 # RevView-OMNI
 Senior design project for TCU class of 2027
 
+## Hosted synthetic demo
+
+See [deployment setup](deploy/README.md) for the Render Docker service, managed PostgreSQL database, SVN sandbox, smoke checks, and redeployment guidance.
+
+## Docker development environment
+
+Copy `.env.example` to `.env` and replace the local PostgreSQL password.
+
+Start the complete production-shaped local environment:
+
+```
+docker compose up --build
+```
+
+Open http://localhost:10000/ after the app becomes healthy.
+Stop the services while preserving PostgreSQL data with `docker compose down`.
+The named `postgres-data` volume preserves the database between restarts.
+Do not commit `.env` or use local development credentials outside local development.
+
 ## Run it locally
 
 Backend (Python 3.13), from `backend/`:
