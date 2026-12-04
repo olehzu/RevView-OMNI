@@ -1,6 +1,11 @@
 # RevView-OMNI
 Senior design project for TCU class of 2027
 
+## Hosted synthetic demo
+
+See [deployment setup](deploy/README.md) for the free Render Docker service,
+including the SVN sandbox, `svnmucc`, smoke checks, redeployment, and reset behavior.
+
 ## Run it locally
 
 Backend (Python 3.13), from `backend/`:

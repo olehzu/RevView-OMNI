@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: revview-omni-demo
+    runtime: docker
+    plan: free
+    branch: main
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/v1/health
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: REVVIEW_SVN_ADAPTER
+        value: cli
+      - key: REVVIEW_SVN_URL
+        value: file:///app/sandbox-repo
