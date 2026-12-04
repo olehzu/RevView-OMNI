@@ -198,9 +198,13 @@ export function isReviewPackage(v: unknown): v is ReviewPackage {
     isString(v.review_id) &&
     STATUSES.includes(v.status) &&
     isString(v.jira_ticket_key) &&
-    (v.jira_snapshot === undefined || v.jira_snapshot === null || isJiraSnapshot(v.jira_snapshot)) &&
+    (v.jira_snapshot === undefined ||
+      v.jira_snapshot === null ||
+      isJiraSnapshot(v.jira_snapshot)) &&
     (v.jira_evidence === undefined || EVIDENCE.includes(v.jira_evidence)) &&
-    (v.jira_entry_mode === undefined || v.jira_entry_mode === "jira" || v.jira_entry_mode === "manual") &&
+    (v.jira_entry_mode === undefined ||
+      v.jira_entry_mode === "jira" ||
+      v.jira_entry_mode === "manual") &&
     isStringOrNull(v.svn_branch) &&
     EVIDENCE.includes(v.svn_evidence) &&
     EVIDENCE.includes(v.jenkins_evidence) &&

@@ -1,9 +1,4 @@
-import {
-  API_UNREACHABLE,
-  type ApiResult,
-  type Fetch,
-  request,
-} from "../api";
+import { API_UNREACHABLE, type ApiResult, type Fetch, request } from "../api";
 
 export type Platform = "shared" | "alpha" | "beta";
 
@@ -54,10 +49,13 @@ function isTicket(value: unknown): value is JiraTicket {
   const ticket = value as Record<string, unknown>;
   return (
     typeof ticket.description === "string" &&
-    (ticket.change_context === null || typeof ticket.change_context === "string") &&
+    (ticket.change_context === null ||
+      typeof ticket.change_context === "string") &&
     (ticket.assignee === null || typeof ticket.assignee === "string") &&
     Array.isArray(ticket.linked_requirements) &&
-    ticket.linked_requirements.every((item: unknown) => typeof item === "string") &&
+    ticket.linked_requirements.every(
+      (item: unknown) => typeof item === "string",
+    ) &&
     Array.isArray(ticket.platforms) &&
     ticket.platforms.every((item: unknown) =>
       ["shared", "alpha", "beta"].includes(item as string),
@@ -97,14 +95,16 @@ export function getJiraTicket(
   key: string,
   fetchFn?: Fetch,
 ): Promise<ApiResult<JiraTicket>> {
-  return request<unknown>("GET", `/jira-tickets/${encodeURIComponent(key)}`, fetchFn).then(
-    (result) => {
-      if (!result.ok) return result;
-      return isTicket(result.data)
-        ? { ok: true, data: result.data }
-        : invalid("The response was not a Jira Ticket.");
-    },
-  );
+  return request<unknown>(
+    "GET",
+    `/jira-tickets/${encodeURIComponent(key)}`,
+    fetchFn,
+  ).then((result) => {
+    if (!result.ok) return result;
+    return isTicket(result.data)
+      ? { ok: true, data: result.data }
+      : invalid("The response was not a Jira Ticket.");
+  });
 }
 
 export function createReviewFromJira(
@@ -154,7 +154,10 @@ function createReview(
         typeof result.data.jira_ticket_key === "string" &&
         isTicket(result.data.jira_snapshot)
       ) {
-        return { ok: true, data: result.data as unknown as ReviewPackageCreated };
+        return {
+          ok: true,
+          data: result.data as unknown as ReviewPackageCreated,
+        };
       }
       return invalid("The response was not a created Review Package.");
     },
