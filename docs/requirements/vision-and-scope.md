@@ -411,6 +411,8 @@ The system is therefore an integration layer and workflow orchestrator. It does 
 
 ### 4.3 MVP Scope
 
+The detailed frozen contract for this scope is [RevView/OMNI MVP contract - frozen 2026-12-04](mvp-contract-2026-12-04.md).
+
 **In scope for the MVP:**
 - `FEAT-review-initiation`
 - `FEAT-context-assembly`
