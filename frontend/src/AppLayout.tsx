@@ -13,10 +13,10 @@ function AppLayout({ children }: { children: ReactNode }) {
         </div>
         <nav aria-label="Primary navigation">
           <a className="nav-item nav-item-active" href="/">
-            ◫ <span>Review packages</span>
+            ◫ <span>Jira tickets</span>
           </a>
-          <a className="nav-item" href="/">
-            ▣ <span>My reviews</span>
+          <a className="nav-item" href="/?packages=1">
+            ▣ <span>Review packages</span>
           </a>
           <a className="nav-item" href="/">
             ◌ <span>Activity</span>

@@ -1,13 +1,13 @@
 """Synthetic Data for v0.1.0 (``CO-sandbox-development``, section 8.2.10; design/rev.md).
 
-One review package in "In preparation", seeded at startup because
-``UC-REV-create-review`` is not built, and the SVN and Jenkins history the fakes answer
-from. The ticket key is a placeholder; nothing here is production content.
+Synthetic Jira Tickets and Review Packages seed the developer-machine slice.
+The ticket keys and all fixture values are synthetic; nothing here is production content.
 """
 
 from datetime import UTC, datetime
 
 from app.integration.jenkins import JenkinsBuild
+from app.integration.jira import JiraTicket
 from app.integration.svn import SvnChangedFile
 from app.rev.models import (
     Category,
@@ -169,6 +169,48 @@ SANDBOX_TICKETS = {
     "rev-1003": "TKT-1003",  # no branch
     "rev-1004": "TKT-1004",  # two branches
 }
+
+
+def jira_tickets() -> list[JiraTicket]:
+    """Synthetic open tickets shown on the Author dashboard."""
+    return [
+        JiraTicket(
+            key="SYN-1",
+            title="Reduce timer timeout",
+            description="Adjust the shared timer timeout and its scheduler coverage.",
+            status="Open",
+            linked_requirements=("REQ-101",),
+            priority="High",
+            assignee="synthetic.author",
+            owner="synthetic.author",
+            platforms=("shared", "alpha"),
+            updated_at="2026-12-03T15:30:00Z",
+        ),
+        JiraTicket(
+            key="SYN-10",
+            title="Remove unused cleanup path",
+            description="Remove the unused cleanup path from the beta branch.",
+            status="In Progress",
+            linked_requirements=("REQ-110",),
+            priority="Medium",
+            assignee=None,
+            owner="synthetic.author",
+            platforms=("beta",),
+            updated_at="2026-12-02T11:05:00Z",
+        ),
+        JiraTicket(
+            key="SYN-12",
+            title="Document retry behavior",
+            description="Document retry behavior for the review preparation flow.",
+            status="Open",
+            linked_requirements=(),
+            priority="Low",
+            assignee="synthetic.reviewer",
+            owner="synthetic.author",
+            platforms=("shared",),
+            updated_at="2026-12-01T09:00:00Z",
+        ),
+    ]
 
 
 def sandbox_review_packages() -> list[ReviewPackage]:

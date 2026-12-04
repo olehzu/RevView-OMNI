@@ -90,21 +90,26 @@ export async function request<T>(
   method: string,
   resource: string,
   fetchFn: Fetch = browserFetch,
+  body?: unknown,
 ): Promise<ApiResult<T>> {
   let response: Response;
   try {
     response = await fetchFn(apiPath(resource), {
       method,
-      headers: { Accept: "application/json" },
+      headers: {
+        Accept: "application/json",
+        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
   } catch {
     return unreachable();
   }
-  let body: unknown;
+  let responseBody: unknown;
   try {
-    body = await response.json();
+    responseBody = await response.json();
   } catch {
     return unreachable();
   }
-  return parseEnvelope<T>(response.status, body);
+  return parseEnvelope<T>(response.status, responseBody);
 }

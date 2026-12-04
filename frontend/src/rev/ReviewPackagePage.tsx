@@ -1,4 +1,4 @@
-import { type SubmitEvent, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import type { ApiError } from "../api";
 import { messageFor } from "../errors";
 import {
@@ -36,9 +36,6 @@ function shown(error: ApiError, reviewId: string): ShownError {
  * from the server is rendered as text, never as HTML.
  */
 function ReviewPackagePage() {
-  const [reviewId, setReviewId] = useState(() =>
-    initialReviewId(window.location.search),
-  );
   const [pkg, setPkg] = useState<ReviewPackage | null>(null);
   const [errors, setErrors] = useState<ShownError[]>([]);
   const [busy, setBusy] = useState(false);
@@ -64,11 +61,6 @@ function ReviewPackagePage() {
       void loadPackage(id);
     }
   }, []);
-
-  async function load(event: SubmitEvent<HTMLFormElement>) {
-    event.preventDefault();
-    await loadPackage(reviewId.trim());
-  }
 
   async function assemble() {
     if (pkg === null || !canAssemble(pkg) || busy) {
@@ -168,6 +160,27 @@ function PackageView({
         </dd>
         <dt>Jira Ticket</dt>
         <dd>{pkg.jira_ticket_key}</dd>
+        <dt>Jira evidence</dt>
+        <dd>
+          <EvidenceBadge evidence={pkg.jira_evidence ?? null} />
+          {pkg.jira_entry_mode === "manual" && " Manual entry"}
+        </dd>
+        {pkg.jira_snapshot && (
+          <>
+            <dt>Ticket title</dt>
+            <dd>{pkg.jira_snapshot.title}</dd>
+            <dt>Ticket status</dt>
+            <dd>{pkg.jira_snapshot.status}</dd>
+            <dt>Ticket description</dt>
+            <dd>{pkg.jira_snapshot.description}</dd>
+            {pkg.jira_snapshot.change_context && (
+              <>
+                <dt>Change context</dt>
+                <dd>{pkg.jira_snapshot.change_context}</dd>
+              </>
+            )}
+          </>
+        )}
         <dt>SVN Branch</dt>
         <dd>{pkg.svn_branch ?? "none yet"}</dd>
         <dt>SVN evidence</dt>

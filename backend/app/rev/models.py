@@ -8,7 +8,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class ReviewPackageStatus(StrEnum):
@@ -88,13 +88,33 @@ class ReviewPackage(BaseModel):
     review_id: str
     status: ReviewPackageStatus
     jira_ticket_key: str
+    jira_snapshot: "JiraSnapshot | None" = None
+    jira_evidence: Evidence | None = None
+    jira_entry_mode: Literal["jira", "manual"] = "jira"
     svn_branch: str | None = None
     svn_evidence: Evidence | None = None
     jenkins_evidence: Evidence | None = None
-    diffs: list[Diff] = []
-    jenkins_builds: list[JenkinsBuild] = []
+    diffs: list[Diff] = Field(default_factory=list)
+    jenkins_builds: list[JenkinsBuild] = Field(default_factory=list)
     """Newest first."""
     preselected_build: int | None = None
     review_checklist: ReviewChecklist | None = None
     review_record: ReviewRecord | None = None
-    missing: list[MissingMaterial] = []
+    missing: list[MissingMaterial] = Field(default_factory=list)
+
+
+class JiraSnapshot(BaseModel):
+    key: str
+    title: str
+    description: str
+    change_context: str | None = None
+    status: str
+    linked_requirements: list[str] = Field(default_factory=list)
+    priority: str
+    assignee: str | None
+    owner: str
+    platforms: list[Platform]
+    updated_at: datetime
+
+
+ReviewPackage.model_rebuild()

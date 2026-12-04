@@ -216,6 +216,73 @@ h4 {
   margin-left: auto;
   white-space: nowrap;
 }
+.ticket-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(245px, 1fr));
+  gap: 16px;
+  margin-bottom: 18px;
+}
+.ticket-tile {
+  background: white;
+  border: 1px solid #dfe5ed;
+  border-radius: 6px;
+  box-shadow: 0 1px 2px #172b4d0a;
+}
+.ticket-tile.selected {
+  border-color: #1f75cb;
+  box-shadow: 0 0 0 2px #1f75cb22;
+}
+.tile-select {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  padding: 18px;
+}
+.tile-select h2 {
+  font-size: 17px;
+  margin: 9px 0 14px;
+}
+.tile-select dl {
+  display: grid;
+  grid-template-columns: 70px 1fr;
+  gap: 6px 10px;
+  margin: 16px 0 0;
+  font-size: 13px;
+}
+.tile-select dt { color: #71839a; }
+.tile-select dd { margin: 0; }
+.ticket-detail {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 20px;
+  margin-bottom: 20px;
+}
+.ticket-detail h2 { margin: 3px 0 10px; }
+.ticket-detail p { max-width: 700px; }
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: #172b4d66;
+  z-index: 5;
+}
+.manual-dialog {
+  display: grid;
+  gap: 12px;
+  width: min(560px, 100%);
+  padding: 24px;
+}
+.manual-dialog h2 { margin: 0; }
+.manual-dialog label { display: grid; gap: 5px; font-weight: 650; font-size: 13px; }
+.manual-dialog input, .manual-dialog textarea { border: 1px solid #b8c6d6; border-radius: 4px; padding: 9px 11px; color: #172b4d; }
+.manual-dialog textarea { min-height: 74px; resize: vertical; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 .button {
   border: 1px solid #aebed0;
   background: white;

@@ -65,6 +65,9 @@ export interface ReviewPackage {
   review_id: string;
   status: ReviewPackageStatus;
   jira_ticket_key: string;
+  jira_snapshot?: JiraSnapshot | null;
+  jira_evidence?: Evidence;
+  jira_entry_mode?: "jira" | "manual";
   svn_branch: string | null;
   svn_evidence: Evidence;
   jenkins_evidence: Evidence;
@@ -75,6 +78,20 @@ export interface ReviewPackage {
   review_checklist: { tabs: ReviewChecklistTab[] } | null;
   review_record: ReviewRecord | null;
   missing: MissingMaterial[];
+}
+
+export interface JiraSnapshot {
+  key: string;
+  title: string;
+  description: string;
+  change_context: string | null;
+  status: string;
+  linked_requirements: string[];
+  priority: string;
+  assignee: string | null;
+  owner: string;
+  platforms: Platform[];
+  updated_at: string;
 }
 
 export const IN_PREPARATION: ReviewPackageStatus = "In preparation";
@@ -181,6 +198,9 @@ export function isReviewPackage(v: unknown): v is ReviewPackage {
     isString(v.review_id) &&
     STATUSES.includes(v.status) &&
     isString(v.jira_ticket_key) &&
+    (v.jira_snapshot === undefined || v.jira_snapshot === null || isJiraSnapshot(v.jira_snapshot)) &&
+    (v.jira_evidence === undefined || EVIDENCE.includes(v.jira_evidence)) &&
+    (v.jira_entry_mode === undefined || v.jira_entry_mode === "jira" || v.jira_entry_mode === "manual") &&
     isStringOrNull(v.svn_branch) &&
     EVIDENCE.includes(v.svn_evidence) &&
     EVIDENCE.includes(v.jenkins_evidence) &&
@@ -191,6 +211,23 @@ export function isReviewPackage(v: unknown): v is ReviewPackage {
     (v.review_record === null ||
       (isObject(v.review_record) && isString(v.review_record.id))) &&
     isArrayOf(v.missing, (m) => isObject(m) && isString(m.path))
+  );
+}
+
+function isJiraSnapshot(value: unknown): value is JiraSnapshot {
+  return (
+    isObject(value) &&
+    isString(value.key) &&
+    isString(value.title) &&
+    isString(value.description) &&
+    isStringOrNull(value.change_context) &&
+    isString(value.status) &&
+    isArrayOf(value.linked_requirements, isString) &&
+    isString(value.priority) &&
+    isStringOrNull(value.assignee) &&
+    isString(value.owner) &&
+    isArrayOf(value.platforms, isPlatform) &&
+    isString(value.updated_at)
   );
 }
 
