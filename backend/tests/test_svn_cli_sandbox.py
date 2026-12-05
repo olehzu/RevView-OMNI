@@ -129,6 +129,29 @@ def test_a_locked_file_is_refused_and_nothing_is_committed(adapter: CliSvnAdapte
     )
 
 
+def test_read_file_returns_the_committed_bytes_at_that_revision(
+    adapter: CliSvnAdapter,
+):
+    """Step 5: what the Author opens is exactly what was committed (POST-1)."""
+    folder = "reviews/TKT-1005"
+    name = "TKT-1005 Review Checklist.xlsx"
+    content = b"PK\x03\x04\xff\xfe\x00\r\n\x80 not text"
+    first = int(adapter.commit_files(folder, {name: content}, "first"))
+    second = int(adapter.commit_files(folder, {name: b"later"}, "second"))
+
+    assert adapter.read_file(f"{folder}/{name}", first) == content
+    assert adapter.read_file(f"{folder}/{name}", second) == b"later"
+
+
+def test_read_file_of_a_missing_path_or_revision_returns_none(adapter: CliSvnAdapter):
+    folder = "reviews/TKT-1006"
+    revision = int(adapter.commit_files(folder, {"a.diff": b"x"}, "m"))
+
+    assert adapter.read_file(f"{folder}/b.diff", revision) is None
+    assert adapter.read_file(f"{folder}/a.diff", revision - 1) is None
+    assert adapter.read_file(f"{folder}/a.diff", revision + 1000) is None
+
+
 def test_an_unreachable_repository_is_unavailable():
     missing = CliSvnAdapter(
         SvnSettings(url="svn://127.0.0.1:1/none", timeout_seconds=5)

@@ -100,6 +100,27 @@ def test_svn_fake_outage_on_commit_commits_nothing():
     assert svn.commits == []
 
 
+def test_svn_fake_reads_a_file_as_committed_at_or_before_the_revision():
+    svn = FakeSvnAdapter(branches={})
+    first = int(svn.commit_files("reviews/SYN-1", {"a.diff": b"one"}, "m"))
+    second = int(svn.commit_files("reviews/SYN-1", {"a.diff": b"two"}, "m"))
+
+    assert svn.read_file("reviews/SYN-1/a.diff", first) == b"one"
+    assert svn.read_file("reviews/SYN-1/a.diff", second) == b"two"
+    assert svn.read_file("reviews/SYN-1/a.diff", second + 5) == b"two"
+    assert svn.read_file("reviews/SYN-1/a.diff", first - 1) is None
+    assert svn.read_file("reviews/SYN-1/b.diff", second) is None
+    assert svn.calls.count("read_file") == 5
+
+
+def test_svn_fake_outage_on_read_raises_unavailable():
+    svn = FakeSvnAdapter(branches={}, fail_on={"read_file"})
+    revision = int(svn.commit_files("reviews/SYN-1", {"a.diff": b"x"}, "m"))
+
+    with pytest.raises(IntegrationUnavailable):
+        svn.read_file("reviews/SYN-1/a.diff", revision)
+
+
 def test_svn_fake_repository_link_uses_its_link_base():
     svn = FakeSvnAdapter(branches={}, link_base="https://svn.example.invalid/repo")
 
