@@ -150,6 +150,7 @@ def test_read_file_of_a_missing_path_or_revision_returns_none(adapter: CliSvnAda
     assert adapter.read_file(f"{folder}/b.diff", revision) is None
     assert adapter.read_file(f"{folder}/a.diff", revision - 1) is None
     assert adapter.read_file(f"{folder}/a.diff", revision + 1000) is None
+    assert adapter.read_file(f"{folder}/a.diff", 2**31 - 1) is None
 
 
 def test_an_unreachable_repository_is_unavailable():

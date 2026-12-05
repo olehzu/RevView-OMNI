@@ -872,7 +872,9 @@ def test_a_file_absent_at_that_revision_is_not_found(world: World):
     _error(_download(world, CHECKLIST_FILE, revision - 1), 404, "EXPORT_FILE_NOT_FOUND")
 
 
-@pytest.mark.parametrize("revision", [None, "0", "-1", "abc"])
+@pytest.mark.parametrize(
+    "revision", [None, "0", "-1", "abc", "2147483648", "99999999999999999999"]
+)
 def test_a_missing_or_bad_revision_is_a_validation_failure(
     world: World, revision: str | None
 ):
@@ -895,6 +897,21 @@ def test_a_download_for_an_unknown_package_is_not_found(world: World):
 
     _error(response, 404, "REVIEW_PACKAGE_NOT_FOUND")
     assert "read_file" not in world.svn.calls
+
+
+def test_a_non_latin_1_file_name_downloads_with_an_ascii_fallback(world: World):
+    world.store(jira_ticket_key="SYN-1€")
+    data = world.export().json()["data"]
+    name = "SYN-1€ Review Checklist.xlsx"
+    assert name in data["files"]
+
+    response = _download(world, name, data["revision"])
+
+    assert response.status_code == 200
+    assert response.content == world.commit().files[name]
+    disposition = response.headers["content-disposition"]
+    assert 'filename="SYN-1? Review Checklist.xlsx"' in disposition
+    assert f"filename*=UTF-8''{quote(name, safe='')}" in disposition
 
 
 @pytest.mark.parametrize("key", ["..", "SYN/1"])

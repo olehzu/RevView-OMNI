@@ -53,9 +53,7 @@ def test_the_output_is_returned_as_bytes_untouched(monkeypatch: pytest.MonkeyPat
     assert not kwargs.get("text") and "encoding" not in kwargs
 
 
-@pytest.mark.parametrize(
-    "code", ["E160013", "W160013", "E170000", "E200009", "E160006"]
-)
+@pytest.mark.parametrize("code", ["E160013", "W160013", "E200009", "E160006"])
 def test_not_found_and_no_such_revision_return_none(
     monkeypatch: pytest.MonkeyPatch, code: str
 ):
@@ -68,6 +66,16 @@ def test_any_other_failure_is_unavailable_even_with_undecodable_stderr(
     monkeypatch: pytest.MonkeyPatch,
 ):
     _replace_svn(monkeypatch, 1, b"", b"svn: E730061: \xff\xfe Can't connect\n")
+
+    with pytest.raises(IntegrationUnavailable):
+        _read()
+
+
+def test_an_unusable_repository_url_is_unavailable_not_a_missing_file(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """E170000 from ``svn cat`` is a configuration fault (section 8.2.1)."""
+    _replace_svn(monkeypatch, 1, b"", b"svn: E170000: Unrecognized URL scheme\n")
 
     with pytest.raises(IntegrationUnavailable):
         _read()

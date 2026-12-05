@@ -40,11 +40,12 @@ DEFAULT_BRANCH_ROOT = "{category}/{platform}/branches"
 # svn reports a path that does not exist with one of these codes.
 _NOT_FOUND = ("E160013", "W160013", "E170000", "E200009")
 
-# For ``read_file`` only, a Revision above the head ("No such revision") is also not
-# found, so a bad Revision is not reported as an outage (design/cls.md, section 8.2.1).
-# Observed by the sandbox contract test with svn 1.14: a missing path gives W160013 and
-# E200009, a Revision above the head E160006.
-_READ_NOT_FOUND = (*_NOT_FOUND, "E160006")
+# What ``read_file`` treats as not found (design/cls.md, section 8.2.1). Observed by the
+# sandbox contract test with svn 1.14: a missing path gives W160013 and E200009, a
+# Revision above the head E160006 ("No such revision"), so a bad Revision is not an
+# outage. E170000 is left out: for ``svn cat`` it means an unusable repository URL, a
+# configuration fault that must be reported as unavailable, never as a missing file.
+_READ_NOT_FOUND = ("E160013", "W160013", "E200009", "E160006")
 
 # svnmucc refused the write although SVN answered (design/cls.md, extension 4a1).
 # E160037, a locked file, is observed by the sandbox contract test. E170001

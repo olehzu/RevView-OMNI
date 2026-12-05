@@ -50,10 +50,15 @@ _CONTENT_TYPES = {
 }
 
 
+_MAX_REVISION = 2**31 - 1
+
+
 def _attachment(name: str) -> str:
     """``Content-Disposition`` with the plain and the RFC 5987 file name, because the
-    checklist's name has spaces."""
-    plain = name.replace("\\", "\\\\").replace('"', '\\"')
+    checklist's name has spaces. Headers are sent as latin-1, so the plain name keeps
+    ASCII only ("?" for the rest) and ``filename*`` carries the real name."""
+    ascii_name = name.encode("ascii", "replace").decode("ascii")
+    plain = ascii_name.replace("\\", "\\\\").replace('"', '\\"')
     return f"attachment; filename=\"{plain}\"; filename*=UTF-8''{quote(name, safe='')}"
 
 
@@ -63,7 +68,9 @@ def _attachment(name: str) -> str:
 def download_export_file(
     review_id: str,
     name: str,
-    revision: Annotated[int, Query(gt=0)],
+    # The upper bound is svn_revnum_t's range where ``long`` is 32-bit; a larger number
+    # can make svn report a syntax error, which would read as an outage.
+    revision: Annotated[int, Query(gt=0, le=_MAX_REVISION)],
     repository: Annotated[ReviewPackageRepository, Depends(get_repository)],
     svn: Annotated[SvnAdapter, Depends(get_svn_adapter)],
     settings: Annotated[ExportSettings, Depends(get_export_settings)],
