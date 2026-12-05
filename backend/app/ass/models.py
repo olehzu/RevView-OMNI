@@ -31,9 +31,6 @@ FINAL_RESULTS = frozenset(
 )
 """A final result needs a complete grid (5a); these are also the resolved states."""
 
-FOLLOW_UP_RESULTS = frozenset({SectionResult.FAIL, SectionResult.NEEDS_FOLLOW_UP})
-"""A saved result that makes the review need follow-up (4a)."""
-
 
 class SectionState(StrEnum):
     """How a section reads for one Reviewer; only the final results are resolved."""
@@ -44,6 +41,11 @@ class SectionState(StrEnum):
     FAIL = "fail"
     NEEDS_FOLLOW_UP = "needs follow-up"
     DEFERRED = "deferred"
+
+
+FOLLOW_UP_STATES = frozenset({SectionState.FAIL, SectionState.NEEDS_FOLLOW_UP})
+"""A section state that makes the review need follow-up (4a). It is the derived state,
+so a result that template drift reopens no longer counts (design/ass.md)."""
 
 
 class FileAssessment(BaseModel):

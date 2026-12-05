@@ -21,7 +21,7 @@ from app.ass.errors import (
 )
 from app.ass.models import (
     FINAL_RESULTS,
-    FOLLOW_UP_RESULTS,
+    FOLLOW_UP_STATES,
     ComplianceAnswer,
     FileAssessment,
     SectionAssessment,
@@ -202,19 +202,19 @@ class AssessmentService:
         package = self._package(review_id)
         saved = self._repository.assessments(review_id)
         sections = []
+        needs_follow_up = False
         for tab in _tabs(package):
             grid = self._grid(tab)
-            sections.append(
-                {
-                    "platform": tab.platform,
-                    "assessments": [
-                        {"reviewer_identity": a.reviewer_identity, **grid.progress(a)}
-                        for a in saved
-                        if a.platform == tab.platform
-                    ],
-                }
-            )
-        return {"sections": sections, "needs_follow_up": _needs_follow_up(saved)}
+            entries = [
+                {"reviewer_identity": a.reviewer_identity, **grid.progress(a)}
+                for a in saved
+                if a.platform == tab.platform
+            ]
+            # 4a: any Reviewer's section reads fail or needs follow-up. Findings join
+            # this when UC-ASS-record-findings is built (design/ass.md, API contract).
+            needs_follow_up |= any(e["state"] in FOLLOW_UP_STATES for e in entries)
+            sections.append({"platform": tab.platform, "assessments": entries})
+        return {"sections": sections, "needs_follow_up": needs_follow_up}
 
     def section(self, review_id: str, platform: str, reviewer: str) -> dict[str, Any]:
         """Step 2: the checklist criteria and the section's evidence, and 3a1."""
@@ -355,12 +355,6 @@ class AssessmentService:
             "gaps": _gap_data(gaps),
             "result_applied": applied,
         }
-
-
-def _needs_follow_up(saved: list[SectionAssessment]) -> bool:
-    """4a: any Reviewer's saved result is fail or needs follow-up. Findings join this
-    when UC-ASS-record-findings is built (design/ass.md, API contract)."""
-    return any(a.result in FOLLOW_UP_RESULTS for a in saved)
 
 
 def _text(value: str | None) -> str | None:

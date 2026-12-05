@@ -610,13 +610,15 @@ def test_a_package_leaving_notified_during_a_save_stores_nothing(
     assert world.events() == []
 
 
-def test_a_fail_that_template_drift_reopens_still_needs_follow_up(world: World):
-    """The stored result counts: a new Checklist Item does not undo a recorded defect."""
+def test_a_fail_that_template_drift_reopens_no_longer_needs_follow_up(world: World):
+    """Follow-up reads the derived state, so it agrees with the section list."""
     _data(world.save(files=world.grid(ALPHA_FILES, "N"), result="fail"))
+    assert _data(world.sections())["needs_follow_up"] is True
+
     book = load_workbook(world.checklist)
     book["Review Data - Alpha"]["H6"] = "Brand new check"
     book.save(world.checklist)
 
     listed = _data(world.sections())
     assert listed["sections"][1]["assessments"][0]["state"] == "in progress"
-    assert listed["needs_follow_up"] is True
+    assert listed["needs_follow_up"] is False
