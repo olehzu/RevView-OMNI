@@ -252,6 +252,7 @@ function FileLine({ file }: { file: ChangedFile }) {
       ) : (
         <>Revision {file.revision}</>
       )}{" "}
+      {file.last_author !== null && <>by {file.last_author} </>}
       {link === null ? (
         <span>{file.repository_link}</span>
       ) : (

@@ -123,3 +123,23 @@ def test_the_fixture_assembles_one_diff_per_platform_and_category_touched():
         (Platform.ALPHA, Category.CODE),
         (Platform.ALPHA, Category.TESTS),
     ]
+
+
+def test_each_changed_file_keeps_its_last_author_or_none_when_svn_has_none():
+    with_author = "code/alpha/branches/SYN-1-timer-fix/src/scheduler.c"
+    without_author = "code/alpha/branches/SYN-1-timer-fix/src/scheduler.h"
+    service, _, _ = _service(
+        {
+            "SYN-1-timer-fix": [
+                fixtures.changed_file(with_author, last_author="m.chen"),
+                fixtures.changed_file(without_author, last_author=None),
+            ]
+        }
+    )
+
+    package = service.assemble(fixtures.REVIEW_ID)
+
+    authors = {f.path: f.last_author for d in package.diffs for f in d.changed_files}
+    assert authors == {with_author: "m.chen", without_author: None}
+    # A missing last author is not a gap: the package is still assembled.
+    assert package.status == ReviewPackageStatus.MATERIALS_ASSEMBLED

@@ -51,6 +51,7 @@ function diff(platform: Diff["platform"], category: Diff["category"]): Diff {
         path,
         revision: "1042",
         repository_link: `https://svn.example.invalid/repo/${path}?p=1042`,
+        last_author: "j.rivera",
       },
     ],
   };
@@ -307,6 +308,22 @@ describe("getReviewPackage and assembleMaterials", () => {
       reviewPackage({
         diffs: [
           { ...diff("shared", "code"), changed_files: undefined as never },
+        ],
+      }),
+    ],
+    [
+      "a Changed File whose last author is not text or null",
+      reviewPackage({
+        diffs: [
+          {
+            ...diff("shared", "code"),
+            changed_files: [
+              {
+                ...diff("shared", "code").changed_files[0],
+                last_author: 7 as never,
+              },
+            ],
+          },
         ],
       }),
     ],
