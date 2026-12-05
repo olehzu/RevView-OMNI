@@ -10,7 +10,7 @@
 > **Closure also depends on:** `BR-review-package-required`, `BR-reviewer-assessment-based-on-checklist`, `BR-review-record-fields`; `FR-AUDIT-action-log`; architecture sections 8.2.9; the Review Sections, Section Assessments, findings (Review Comments), `ChecklistCriteria`, and "Notified" status of [design/ass.md](ass.md)
 > **See:** [use cases](../requirements/use-cases.md), [specification](../requirements/software-requirements-specification.md), [architecture-of-record](architectural-design.md), [glossary](../requirements/project-glossary.md), [open issues](../requirements/OPEN-ISSUES.md)
 > **Designed against:** export: `f065e8d` (`main`, merged PR #66), built in PR #70. Closure: `8e66f63` (`main`, merged PR #70), plus design/ass.md from open [PR #72](https://github.com/olehzu/RevView-OMNI/pull/72).
-> **Closure build order:** PR #72 (ass.md) → the `UC-NOT-notify-reviewers` design and code (the "Notified" status) → the `ASS` build → `SEC-authenticated-access` for real roles → closure. Release: `Spring` ([traceability](../traceability.md)).
+> **Closure build order:** PR #72 (ass.md) → the `ASS` build, which adds the "Notified" value and seeds a package in it → `SEC-authenticated-access` for real roles → closure. `UC-NOT-notify-reviewers` is not needed first. Release: `Spring` ([traceability](../traceability.md)).
 
 ---
 
@@ -571,7 +571,7 @@ stateDiagram-v2
     Closed --> [*]
 ```
 
-`ClosurePending` is the status string "Closure pending". Earlier statuses are rev.md's, and "Notified" is added by `UC-NOT-notify-reviewers`.
+`ClosurePending` is the status string "Closure pending". Earlier statuses are rev.md's. The "Notified" value is added by the `ASS` build ahead of `UC-NOT-notify-reviewers`, which will own the transition into it (ass.md).
 
 **Export (v1.0.0):**
 
@@ -632,7 +632,7 @@ _[One row per flow: the main success scenario and **every** extension this docum
 | Close, plain export after closure | integration | Exporting a "Closure pending" or "Closed" package gives `409 REVIEW_PACKAGE_NOT_EXPORTABLE`; no commit |
 | Close, roles | integration, when `SEC-authenticated-access` lands | A Reviewer or a non-participant gets `403` on POST; a non-participant gets `403` on GET |
 | Page: Closure panel | unit (Vitest) | `canClose` is true only for "Notified" and "Closure pending". The disposition field is required when a finding is `open` or `disputed`, and `pass` is not offered then. `messageFor` gives each closure Error messages row |
-| `UC-CLS-close-review` verification | manual, end to end | In the sandbox with the synthetic templates, close a seeded review with one unresolved finding. Open both files from the committed Revision and see the answers, outcome, disposition, and finding statuses. Recorded in the pull request |
+| `UC-CLS-close-review` verification | manual, end to end | In the sandbox with the synthetic templates, assess ass.md's seeded "Notified" package, record one finding and dispute it, then close it as `closed-with-findings`. Open both files from the committed Revision and see the answers, outcome, disposition, and finding statuses. Recorded in the pull request |
 
 ## Changes to the architecture-of-record
 
@@ -657,7 +657,7 @@ _[What this design could not settle and who can, and what could go wrong that yo
 
 **Closure (Spring):**
 
-- **Long build order.** PR #72 → `UC-NOT-notify-reviewers` (the "Notified" status) → the `ASS` build → `SEC-authenticated-access` → closure. Until NOT exists, only tests can seed a "Notified" package.
+- **Build order.** PR #72 → the `ASS` build → `SEC-authenticated-access` → closure. Until `UC-NOT-notify-reviewers` is built, only ass.md's seeded package and test packages are "Notified", so a package created in the app cannot be closed. Each seeded package closes once per Application run; a restart seeds it again.
 - **Provisional client answers this design builds on:**
   - `OI-71`: closing with unresolved findings needs `fail` or `closed-with-findings` plus a disposition.
   - `OI-69`: `concurred` counts as addressed.
