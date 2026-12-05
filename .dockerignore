@@ -1,0 +1,17 @@
+.git
+.claude
+.agents
+.codex
+**/.venv
+**/node_modules
+**/__pycache__
+**/*.egg-info
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/.env
+**/.env.*
+!**/.env.example
+frontend/dist
+docs
+*.pdf
