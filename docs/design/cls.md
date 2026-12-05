@@ -4,10 +4,10 @@
 **Team:** Team 8
 **Area:** `UC-CLS`
 
-> **Realizes:** [`UC-CLS-export-review-artifacts`](../requirements/use-cases.md#uc-cls-export-review-artifacts-export-review-artifacts-to-svn) (main success scenario; extensions 2a, 2b, 3a, 3b, 4a; POST-1 and POST-2), and with it `FR-EXPORT-legacy-format` ([specification](../requirements/software-requirements-specification.md#52-non-use-case-functional-requirements), [build-context issue #48](https://github.com/olehzu/RevView-OMNI/issues/48)). **Not in the v1.0.0 slice:** POST-3 and the use case's closing line on auditing unsuccessful attempts, by the team's scope decision of 2026-12-01 that moved `FR-AUDIT-action-log` to the Spring release (see Open questions & risks).
+> **Realizes:** [`UC-CLS-export-review-artifacts`](../requirements/use-cases.md#uc-cls-export-review-artifacts-export-review-artifacts-to-svn) (main success scenario; extensions 2a, 2b, 3a, 3b, 4a; POST-1 and POST-2; step 5's opening of each committed file, amended 2026-12-05), and with it `FR-EXPORT-legacy-format` ([specification](../requirements/software-requirements-specification.md#52-non-use-case-functional-requirements), [build-context issue #48](https://github.com/olehzu/RevView-OMNI/issues/48)). **Not in the v1.0.0 slice:** POST-3 and the use case's closing line on auditing unsuccessful attempts, by the team's scope decision of 2026-12-01 that moved `FR-AUDIT-action-log` to the Spring release (see Open questions & risks).
 > **Depends on:** `BR-review-package-exportable`, `BR-diff-checklist-match`, `BR-review-nine-parts`, `BR-svn-diff-required`, `BR-author-owns-change-rationale` ([business rules](../requirements/business-rules.md)); `CO-export-format-preserved`, `CO-public-repository`, `CO-sandbox-development`, `SEC-no-production-credentials-in-development`, `SEC-authenticated-access`, `SEC-role-based-review-access`, `SI-svn-write` ([specification](../requirements/software-requirements-specification.md)); [architecture-of-record](architectural-design.md) sections 5.2 (Export, Integration Gateway), 8.1, and 8.2.1–8.2.8 and 8.2.10; the stored Review Package of [design/rev.md](rev.md)
 > **See:** [use cases](../requirements/use-cases.md), [specification](../requirements/software-requirements-specification.md), [architecture-of-record](architectural-design.md), [glossary](../requirements/project-glossary.md), [open issues](../requirements/OPEN-ISSUES.md)
-> **Designed against:** `f065e8d` (`main`, merged PR #66). [PR #65](https://github.com/olehzu/RevView-OMNI/pull/65) is open and changes the same Review Package model, repository, and page; build this after it merges.
+> **Designed against:** `f065e8d` (`main`, merged PR #66). [PR #65](https://github.com/olehzu/RevView-OMNI/pull/65) is open and changes the same Review Package model, repository, and page; build this after it merges. The download amendment (2026-12-05) is designed against `eff2b2c` (`oleh/48-export-review-artifacts`, [PR #70](https://github.com/olehzu/RevView-OMNI/pull/70), unmerged); build it after #70 merges.
 
 ---
 
@@ -29,6 +29,8 @@ _[One paragraph: what this area does, which components of the architecture-of-re
 
 Export turns a stored Review Package into the client's Review Checklist (Excel) and Review Record (Word) and commits them, with the package's Diffs, in **one** SVN commit to `reviews/<ticket>/`. It is the cross-cutting **Export** component of [architecture section 5.2](architectural-design.md#52-use-case-areas-and-components), invoked from the `CLS` area. It reads the Review Package that Review Preparation stored ([design/rev.md](rev.md)) and reaches SVN only through the Integration Gateway's SVN adapter (section 8.2.4). It stores nothing of its own: the SVN commit is the durable result.
 
+After a confirmed export, the Author can download each committed file. The file is read back from SVN at the export's Revision through the same adapter, so what the Author opens is exactly what was committed. This matters wherever the SVN location is not reachable from the browser, as on the deployed demo, where SVN is a `file://` repository inside the server (amended 2026-12-05).
+
 **v1.0.0 boundary.**
 
 - **Who:** the package's Author only (`OI-48`, provisional). Enforced when `SEC-authenticated-access` lands; until then the slice runs on a developer's machine with the one synthetic Author, as in rev.md.
@@ -47,10 +49,12 @@ classDiagram
     class ExportRouter {
         <<new>>
         +export(reviewId) Response
+        +download(reviewId, name, revision) Response
     }
     class ExportService {
         <<new>>
         +export(reviewId) ExportResult
+        +read_file(reviewId, name, revision) bytes
     }
     class ExportSettings {
         <<new>>
@@ -79,6 +83,7 @@ classDiagram
         +changed_files(branch) List~SvnChangedFile~
         +repository_link(path) str
         +commit_files(folder, files, message) str
+        +read_file(path, revision) bytes
     }
     class FakeSvnAdapter { <<reused, extended>> }
     class CliSvnAdapter { <<reused, extended>> }
@@ -109,7 +114,17 @@ Backend, under `backend/`:
 - `app/integration/common.py` (reused, extended): `IntegrationRefused(source)`, raised when the system answered but refused the write (authorization or a lock). `IntegrationUnavailable` keeps meaning "did not answer".
 - `app/errors.py` (reused, extended): `IntegrationRefused` becomes `502 <SOURCE>_COMMIT_FAILED` with `source` set, next to the existing `IntegrationUnavailable` handler.
 - `app/rev/models.py` and `app/rev/repository.py` (reused, read only).
+
 - Tests: `tests/test_cls_export.py` (new); `tests/test_svn_cli_commit.py` (new; the CLI commit's outcome with `svnmucc` replaced, so it runs where Subversion is not installed); `tests/test_svn_cli_sandbox.py` (extended for the commit).
+
+Added by the download amendment (2026-12-05):
+
+- `app/integration/svn.py` (extended): `read_file(path, revision)` returns the file's bytes at that Revision, `None` when SVN reports that the path does not exist there, and raises `IntegrationUnavailable("SVN")` for anything else. `FakeSvnAdapter` answers from its recorded `commits` and can be told to fail.
+- `app/integration/svn_cli.py` (extended): `CliSvnAdapter.read_file` runs `svn cat -r <N> <url>@<N>` with the existing settings and credential handling, reading the output as **bytes**. The existing runner decodes output as UTF-8 text, which would corrupt `.xlsx` and `.docx` files, so `read_file` gets a second runner: the same command flags (`--non-interactive`, `--no-auth-cache`), timeout, and credential handling, with the password sent on stdin as UTF-8 bytes and never on the command line (section 8.2.6). Only stderr is decoded, with undecodable bytes replaced, to match error codes; stdout is returned untouched (POST-1). "Not found" is the existing `_NOT_FOUND` codes plus `E160006` ("No such revision", a Revision above the head), for `read_file` only, so a bad Revision is not reported as an outage (section 8.2.1). The sandbox contract test pins the codes it observes, as for the commit.
+- `app/cls/export.py` (extended): `ExportService.read_file(reviewId, name, revision)` first checks the package's Jira Ticket key with the export's own key check (`_ticket_key_problem`); a key that fails it has no allowed names, so the answer is `404 EXPORT_FILE_NOT_FOUND` with no SVN call, and the read never leaves `reviews/` (`SI-svn-write`). It then builds the package's export file names with the same naming the export uses. It refuses any other name, then reads `reviews/<ticket>/<name>` at the Revision. It logs one line per download: review id, file name, Revision, and outcome code, never the content (section 8.2.7).
+- `app/cls/router.py` (extended): the download route below. It returns the file itself, not the envelope. The name is declared as a path parameter (`{name:path}`), so a name holding `/` or `..` still reaches the service's allowlist and gets `EXPORT_FILE_NOT_FOUND`, not the router's generic `404 NOT_FOUND`.
+- Frontend `src/cls/exportArtifacts.ts` (extended): `downloadFile(reviewId, name, revision, fetch?)` fetches the file. On success it returns the file as a Blob. On failure it reads the error envelope with the trunk's `parseEnvelope` and returns the `ApiError`; a rejected fetch gives `API_UNREACHABLE`. Download errors use their own message map, `downloadMessage`, which extends the export's messages, overrides `SVN_UNAVAILABLE`, and adds `EXPORT_FILE_NOT_FOUND` (Error messages table), so a failed download never says "nothing was exported" after a confirmed export.
+- Frontend `src/cls/ExportPanel.tsx` (extended): each file name in the export result becomes a control that calls `downloadFile` with the result's Revision. The control saves the Blob under the file's name through a temporary object URL. On failure it shows the message under the file list.
 
 Sandbox, under `sandbox/`:
 
@@ -177,6 +192,39 @@ sequenceDiagram
 
 The checks run in the use case's order, so a request that fails several of them reports the first. No interaction is unlabelled except the router's hand-off and the log line of section 8.2.7.
 
+### UC-CLS-export-review-artifacts: opening an exported file (step 5)
+
+```mermaid
+sequenceDiagram
+    actor A as Author
+    participant P as ExportPanel
+    participant API as ExportRouter
+    participant S as ExportService
+    participant R as ReviewPackageRepository
+    participant G as SvnAdapter (Integration Gateway)
+    A->>P: choose a file in the export result (step 5)
+    P->>API: GET /api/v1/review-packages/{id}/export/files/{name}?revision=N (step 5)
+    API->>S: read_file(id, name, N)
+    S->>R: get(id)
+    alt unknown id
+        S-->>P: 404 REVIEW_PACKAGE_NOT_FOUND
+    else name is not one of this package's export files
+        S-->>P: 404 EXPORT_FILE_NOT_FOUND
+    end
+    S->>G: read_file("reviews/<ticket>/<name>", N) (step 5)
+    alt SVN did not answer
+        G-->>S: IntegrationUnavailable("SVN")
+        S-->>P: 503 SVN_UNAVAILABLE, source "SVN"
+    else not in SVN at that Revision
+        G-->>S: None
+        S-->>P: 404 EXPORT_FILE_NOT_FOUND
+    else found
+        G-->>S: file bytes
+        S-->>P: 200, the file as an attachment
+        P->>A: the browser saves the file (step 5)
+    end
+```
+
 ## API contract
 
 _[One row per endpoint. **This section is never dropped.** Use the error shape section 8.2 fixes.]_
@@ -186,6 +234,7 @@ The Caller column describes permissions when `SEC-authenticated-access` lands. U
 | Endpoint or job | Caller (who may) | Request | Success | Errors, by extension |
 |---|---|---|---|---|
 | `POST /api/v1/review-packages/{reviewId}/export` | The package's authenticated Author (`OI-48`, provisional) | None | `200`, only after SVN confirms the commit (4a2): `folder` (`reviews/<ticket>`), `folder_link` (the folder's repository link), `revision` (the commit's Revision), `files` (file names in commit order: checklist, record, then Diffs in Platform-then-Category order) | Unknown id: `404 REVIEW_PACKAGE_NOT_FOUND`. 2a, status not "Materials assembled": `409 REVIEW_PACKAGE_NOT_EXPORTABLE`, message naming the status. 2a, not the Author, once sign-in lands: `403`; unauthenticated `401`. 2b: `503 EXPORT_TEMPLATE_UNAVAILABLE`, `source: null`, message naming the Review Checklist or Review Record template. 3a: `409 EXPORT_INCOMPLETE`, message naming the gap. 3b: `500 EXPORT_GENERATION_FAILED`. 4a, SVN did not answer: `503 SVN_UNAVAILABLE`, `source: "SVN"`. 4a, SVN refused: `502 SVN_COMMIT_FAILED`, `source: "SVN"`. No error leaves a partial commit, because the commit is one atomic operation |
+| `GET /api/v1/review-packages/{reviewId}/export/files/{name}?revision=<N>` (step 5; amended 2026-12-05) | Same as export: whatever sign-in protects `/api/v1`, and the per-Author check when `OI-48` is enforced | `name`: one of the file names this package's export produces (checklist, record, or a Diff), URL-encoded. `revision`: a positive integer, the `revision` from the export's `200` | `200` with the file itself, not the envelope (section 8.2.3, as amended). `Content-Type` by extension: `.xlsx` and `.docx` their Office types, `.diff` `text/plain; charset=utf-8`. `Content-Disposition: attachment` with the file name, in the RFC 5987 form as well, because the checklist name has spaces | Unknown id: `404 REVIEW_PACKAGE_NOT_FOUND`. Name not one of this package's export files, or not in SVN at that Revision: `404 EXPORT_FILE_NOT_FOUND`. `revision` missing or not a positive integer: `422 VALIDATION_FAILED`. SVN did not answer: `503 SVN_UNAVAILABLE`, `source: "SVN"`. Errors keep the envelope |
 
 **Example `200` body** (Synthetic Data):
 
@@ -221,6 +270,8 @@ What the Export panel shows the Author for each code; the code is shown in small
 | `SVN_UNAVAILABLE` | SVN did not respond, so nothing was exported. Try Export again later. | Nothing more |
 | `SVN_COMMIT_FAILED` | SVN refused the export, so nothing was exported. Ask the maintainer to check the SVN account's access to the review folder. | Nothing more |
 | `REVIEW_PACKAGE_NOT_FOUND` and the shared codes | As on the review package page (rev.md, Error messages). | As there |
+| `EXPORT_FILE_NOT_FOUND` (download) | That file is not in SVN at this export's Revision. Export again, then open the file. | Nothing more |
+| `SVN_UNAVAILABLE` (download) | SVN did not respond, so the file could not be opened. Try again later. | Nothing more |
 
 These rows live in `src/cls/exportArtifacts.ts`; the shared codes and the fallback stay in the trunk's `src/errors.ts`.
 
@@ -292,6 +343,14 @@ _[Only the decisions a reader could not recover from the code. **Each one names 
 
 **A lost commit response reports a failure even if SVN committed.** Accepted, because a repeat export replaces the same files (`OI-64`), so retrying is safe. Rejected: querying SVN afterwards to discover the commit, which needs a second write-side protocol for a rare case.
 
+**Downloads read the file back from SVN at the export's Revision (step 5, POST-1; amended 2026-12-05).** The Author opens exactly what was committed, and a later export cannot change what an earlier result opens. Rejected: returning the files inside the export's response, because base64 enlarges them by a third and says nothing about what SVN holds. Rejected: keeping the generated bytes in memory after export, because that copy is not the committed one, a restart loses it, and it is a second store of artifacts (sections 8.2.7 and 8.2.8).
+
+**Only this package's export file names can be downloaded.** The server builds the allowed names from the package with the export's own naming, so the route can read only the files that export produces under `reviews/<ticket>/`. Rejected: any name in the folder, which would need its own path guard and widens what the route can read.
+
+**The browser fetches the file and saves it, rather than following a plain download link.** A failure then shows the panel's message, instead of saving a JSON error under the name `TKT-1001 Review Checklist.xlsx`, and the download keeps working if sign-in sends a header rather than a cookie. Rejected: a plain `<a href download>` link, which is simpler but has both of those failures.
+
+**A download returns the file, not the envelope.** Rejected: base64 inside `{"data": …}`, which the browser must decode before saving and which enlarges the file by a third. Errors still use the envelope, so the panel reads them the same way as the export's.
+
 **Implementation rules** (to keep from guessing):
 
 - The documents are built in memory and handed to the adapter. `svnmucc put` reads each file's content from a file (stdin carries only one stream, already used for the password), so the CLI adapter writes them to a private temporary folder (Python's `tempfile`) for the one `svnmucc` call and removes it afterwards, whether the commit succeeded or not. Nothing else is written to the server's disk. (Changed during the build, decided by Oleh Zubariev on 2026-12-04.)
@@ -308,7 +367,7 @@ _[Only the decisions a reader could not recover from the code. **Each one names 
 
 _[The **change** this area makes to the data. If nothing changes, say "No change" and give the reason.]_
 
-One change: `ReviewPackage` gains `created_at` (UTC, `None` for a package seeded at startup), set by `ReviewCreationService` from its replaceable clock, for the Review Record's Date opened (added during the build; `design/rev.md`'s data model does not show it yet). Otherwise export reads the stored Review Package and persists nothing; the SVN commit, with its Revision, is the durable record of the export. When auditing lands (POST-3), the export Audit Event reuses the in-memory `AuditEvent` and replaceable clock that PR #65 adds for review creation; no second audit model is designed here.
+One change: `ReviewPackage` gains `created_at` (UTC, `None` for a package seeded at startup), set by `ReviewCreationService` from its replaceable clock, for the Review Record's Date opened (added during the build; `design/rev.md`'s data model does not show it yet). Otherwise export reads the stored Review Package and persists nothing; the SVN commit, with its Revision, is the durable record of the export. When auditing lands (POST-3), the export Audit Event reuses the in-memory `AuditEvent` and replaceable clock that PR #65 adds for review creation; no second audit model is designed here. The download amendment stores nothing: every download is read from SVN.
 
 ## Reuse & cross-cutting
 
@@ -347,13 +406,24 @@ _[One row per flow: the main success scenario and **every** extension this docum
 | Unknown package | integration | `404 REVIEW_PACKAGE_NOT_FOUND`; no commit |
 | `SI-svn-write`, the CLI commit | contract test against the local SVN sandbox, skipped when `svnmucc` is absent | The files appear under `reviews/<ticket>/` in one Revision; a second export replaces them in the next Revision; a refused commit raises `IntegrationRefused` |
 | Page: Export panel | unit (Vitest) | `canExport` is true only for "Materials assembled". `messageFor` gives each Error messages row, including the server's message where shown. `exportArtifacts` returns the success data unchanged |
+| Step 5, download after export | integration | After an export, a GET for each returned name at the returned Revision gives `200`. The body equals the bytes the SVN fake committed, with the `Content-Type` for its extension and an `attachment` disposition carrying the file name |
+| Download, name not this package's | integration | `../x`, another ticket's checklist name, and an unknown name give `404 EXPORT_FILE_NOT_FOUND`; the fake received no `read_file` |
+| Download, absent at that Revision | integration | A Revision before the export gives `404 EXPORT_FILE_NOT_FOUND` |
+| Download, bad Revision | integration | A missing `revision`, `0`, `-1`, and `abc` give `422 VALIDATION_FAILED` |
+| Download, SVN did not answer | integration | An SVN fake failing `read_file` gives `503 SVN_UNAVAILABLE` with `source: "SVN"` |
+| Download, unknown package | integration | `404 REVIEW_PACKAGE_NOT_FOUND` |
+| Download, unsafe Jira Ticket key | integration | A package whose key is `..` or holds `/` gives `404 EXPORT_FILE_NOT_FOUND`; the fake received no `read_file` |
+| Download, the CLI read | contract test against the local SVN sandbox, skipped when `svn` is absent | After a sandbox export, `read_file` of the `.xlsx` returns bytes identical to those committed; a path that does not exist, and a Revision above the head, return `None`; the password never appears in the command line |
+| Page: download | unit (Vitest) | `downloadFile` requests the right URL, with the name URL-encoded, and returns the Blob on `200`; returns the envelope's error on `404` and `503`, and `API_UNREACHABLE` on a rejected fetch. `downloadMessage` gives the two download rows, and the export's rows for every other code. Saving the Blob is checked manually, because there is no DOM test library |
 | `FR-EXPORT-legacy-format` verification | manual, end to end | Against the sandbox with the synthetic templates: export a package, then open both files in Excel and Word and see the Diffs in the same SVN Revision. Recorded in the pull request under How it was verified |
 
 ## Changes to the architecture-of-record
 
 _[List each change to the architecture-of-record in one line, or "None".]_
 
-None. Export, the Integration Gateway, and the Artifact Store are already in section 5.2. The SVN adapter's new write operation is a specification change instead: `SI-svn-write` and the amended `DE-svn-interface`, made on this branch.
+- Section 8.2.3 (download amendment, 2026-12-05): a file download returns the file itself on success, as an attachment; its errors keep the envelope. Shown in `backend/app/cls/router.py`.
+
+Otherwise none. Export, the Integration Gateway, and the Artifact Store are already in section 5.2. The SVN adapter's new write operation is a specification change instead: `SI-svn-write` and the amended `DE-svn-interface`, made on this branch.
 
 ## Open questions & risks
 
@@ -365,6 +435,8 @@ _[What this design could not settle and who can, and what could go wrong that yo
 - **Real templates may differ from the disguised copy** in cell positions or tab names (`OI-41`, `OI-44`). The Field mapping table is the part to adjust.
 - **Stale Diffs on a repeat export.** A later package for the same Jira Ticket with fewer Diffs leaves earlier Diff files in the folder, which then no longer matches the checklist. v1.0.0 removes nothing; tracked in `OI-64`.
 - **Provisional client answers this design builds on:** `OI-40` (status), `OI-41` (B1 is the SVN Branch link; seven Review Record fields), `OI-48` (Author only), `OI-64` (repeat export replaces), and `OI-66` (checklist file name).
+- **Downloads on the deployed demo last only until the server restarts.** The `file://` repository lives in the container, as the in-memory packages do. A restart resets both, so the links in an earlier result then give `404 EXPORT_FILE_NOT_FOUND`.
+- **Who may download beyond v1.0.0.** Reviewers will need the files in the Spring release; v1.0.0 gives the route the same access as export. Production SVN's read account must also be able to read `reviews/`. It already reads the code, tools, and tests trees; noted with `OI-65`.
 - **PR #65 overlaps.** It changes `app/rev/models.py`, `app/rev/repository.py`, and `ReviewPackagePage.tsx`. Build after it merges.
 - **Out of scope for v1.0.0:** exporting from any other status, choosing a different build than the preselected one, filling Review Record fields beyond the three above, removing files from the SVN folder, and auditing.
 
