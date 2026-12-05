@@ -586,3 +586,37 @@ def test_the_application_seeds_a_notified_package_that_can_be_assessed(
     listed = _data(world.sections())
     assert [s["assessments"] for s in listed["sections"]] == [[], []]
     _data(world.save("shared", files=world.grid([SHARED_FILE]), result="pass"))
+
+
+def test_a_package_leaving_notified_during_a_save_stores_nothing(
+    world: World, monkeypatch: pytest.MonkeyPatch
+):
+    """PRE-2 passes on the read; the status changes before the write (8.2.8)."""
+    save = world.repository.save_assessment
+
+    def status_changes_first(*args: Any, **kwargs: Any) -> Any:
+        world.store(status=ReviewPackageStatus.MATERIALS_ASSEMBLED)
+        return save(*args, **kwargs)
+
+    monkeypatch.setattr(world.repository, "save_assessment", status_changes_first)
+
+    error = _error(
+        world.save(files=world.grid(ALPHA_FILES), result="pass"),
+        409,
+        "REVIEW_NOT_OPEN_FOR_ASSESSMENT",
+    )
+    assert "Materials assembled" in error["message"]
+    assert world.repository.assessments(REVIEW_ID) == []
+    assert world.events() == []
+
+
+def test_a_fail_that_template_drift_reopens_still_needs_follow_up(world: World):
+    """The stored result counts: a new Checklist Item does not undo a recorded defect."""
+    _data(world.save(files=world.grid(ALPHA_FILES, "N"), result="fail"))
+    book = load_workbook(world.checklist)
+    book["Review Data - Alpha"]["H6"] = "Brand new check"
+    book.save(world.checklist)
+
+    listed = _data(world.sections())
+    assert listed["sections"][1]["assessments"][0]["state"] == "in progress"
+    assert listed["needs_follow_up"] is True

@@ -19,8 +19,8 @@ from app.ass.errors import ReviewTemplateUnavailable
 from app.ass.models import FileAssessment, SectionAssessment
 from app.cls.settings import ExportSettings
 from app.cls.templates import TemplateStore
-from app.rev.models import AuditEvent, Platform
-from app.rev.repository import ReviewPackageRepository
+from app.rev.models import AuditEvent, Platform, ReviewPackage, ReviewPackageStatus
+from app.rev.repository import AssessmentSave, ReviewPackageRepository
 
 CREATE_TEMPLATES = (
     Path(__file__).resolve().parents[2]
@@ -224,23 +224,69 @@ def _event(n: int) -> AuditEvent:
     )
 
 
-def test_save_assessment_inserts_it_with_its_event_and_refuses_a_stale_version():
-    repository = ReviewPackageRepository()
+NOTIFIED = ReviewPackageStatus.NOTIFIED
 
-    assert repository.save_assessment(_assessment(1), _event(1), expected_version=0)
-    assert repository.save_assessment(_assessment(2), _event(2), expected_version=1)
+
+def _store(status: ReviewPackageStatus = NOTIFIED) -> ReviewPackageRepository:
+    repository = ReviewPackageRepository()
+    repository.save(
+        ReviewPackage(review_id="rev-9", status=status, jira_ticket_key="SYN-9")
+    )
+    return repository
+
+
+def test_save_assessment_inserts_it_with_its_event_and_refuses_a_stale_version():
+    repository = _store()
+
+    def save(version: int, event: int, expected: int) -> AssessmentSave:
+        return repository.save_assessment(
+            _assessment(version), _event(event), expected, open_status=NOTIFIED
+        )
+
+    assert save(1, 1, expected=0) == AssessmentSave.SAVED
+    assert save(2, 2, expected=1) == AssessmentSave.SAVED
     # Stale: the stored version is 2. Nothing changes.
-    assert not repository.save_assessment(_assessment(3), _event(3), expected_version=1)
-    assert not repository.save_assessment(_assessment(1), _event(4), expected_version=0)
+    assert save(3, 3, expected=1) == AssessmentSave.STALE
+    assert save(1, 4, expected=0) == AssessmentSave.STALE
 
     assert [a.version for a in repository.assessments("rev-9")] == [2]
     assert [e.event_id for e in repository.audit_events()] == ["evt-1", "evt-2"]
 
 
+def test_save_assessment_checks_the_status_in_the_same_lock_hold():
+    """PRE-2 is checked again with the write, so nothing is saved after the package
+    leaves "Notified" (closure's freeze, design/cls.md; section 8.2.8)."""
+    repository = _store()
+    assert (
+        repository.save_assessment(_assessment(1), _event(1), 0, open_status=NOTIFIED)
+        == AssessmentSave.SAVED
+    )
+    package = repository.get("rev-9")
+    assert package is not None
+    repository.save(
+        package.model_copy(update={"status": ReviewPackageStatus.MATERIALS_ASSEMBLED})
+    )
+
+    outcome = repository.save_assessment(
+        _assessment(2), _event(2), 1, open_status=NOTIFIED
+    )
+
+    assert outcome == AssessmentSave.NOT_OPEN
+    assert [a.version for a in repository.assessments("rev-9")] == [1]
+    assert [e.event_id for e in repository.audit_events()] == ["evt-1"]
+    unknown = _assessment(1).model_copy(update={"review_id": "rev-none"})
+    assert (
+        repository.save_assessment(unknown, _event(3), 0, open_status=NOTIFIED)
+        == AssessmentSave.NOT_OPEN
+    )
+
+
 def test_each_reviewer_has_their_own_assessment():
-    repository = ReviewPackageRepository()
-    repository.save_assessment(_assessment(1, "Reviewer A"), _event(1), 0)
-    repository.save_assessment(_assessment(1, "Reviewer B"), _event(2), 0)
+    repository = _store()
+    for n, reviewer in enumerate(["Reviewer A", "Reviewer B"], start=1):
+        repository.save_assessment(
+            _assessment(1, reviewer), _event(n), 0, open_status=NOTIFIED
+        )
 
     assert {a.reviewer_identity for a in repository.assessments("rev-9")} == {
         "Reviewer A",

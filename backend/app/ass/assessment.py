@@ -39,7 +39,7 @@ from app.rev.models import (
     ReviewPackage,
     ReviewPackageStatus,
 )
-from app.rev.repository import ReviewPackageRepository
+from app.rev.repository import AssessmentSave, ReviewPackageRepository
 
 logger = logging.getLogger(__name__)
 
@@ -341,7 +341,13 @@ class AssessmentService:
             result=f"{section_platform.value}: {state.value}",
             occurred_at_utc=now,
         )
-        if not self._repository.save_assessment(assessment, event, version):
+        outcome = self._repository.save_assessment(
+            assessment, event, version, open_status=ReviewPackageStatus.NOTIFIED
+        )
+        if outcome == AssessmentSave.NOT_OPEN:
+            # PRE-2 again, under the lock: the package left "Notified" since it was read.
+            raise ReviewNotOpenForAssessment(self._package(review_id).status)
+        if outcome == AssessmentSave.STALE:
             raise AssessmentStale()
         return {
             "assessment": assessment_data(assessment, grid),

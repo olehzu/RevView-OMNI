@@ -444,11 +444,19 @@ function Sections({
   const [error, setError] = useState<ShownError | null>(null);
   const hasChecklist = (pkg.review_checklist?.tabs.length ?? 0) > 0;
 
+  // Every load of the package (a new `pkg`) reads the list again, so progress is
+  // current; a reply for an earlier load is dropped, and no earlier error stays.
   useEffect(() => {
-    if (!hasChecklist) {
+    setSections(null);
+    setError(null);
+    if ((pkg.review_checklist?.tabs.length ?? 0) === 0) {
       return;
     }
+    let current = true;
     void listReviewSections(pkg.review_id).then((result) => {
+      if (!current) {
+        return;
+      }
       if (result.ok) {
         setSections(result.data);
       } else {
@@ -458,7 +466,10 @@ function Sections({
         });
       }
     });
-  }, [pkg.review_id, hasChecklist]);
+    return () => {
+      current = false;
+    };
+  }, [pkg]);
 
   if (!hasChecklist) {
     return null;
