@@ -216,7 +216,7 @@ export function isSaveResult(v: unknown): v is SaveResult {
 }
 
 /** A 2xx body of another shape is a failure, never shown as success (section 8.2.1). */
-async function checked<T>(
+export async function checked<T>(
   pending: Promise<ApiResult<unknown>>,
   guard: (v: unknown) => v is T,
   what: string,

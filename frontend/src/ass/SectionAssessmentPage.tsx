@@ -22,6 +22,7 @@ import {
   saveAssessment,
   type SectionResult,
 } from "./assessment";
+import FindingsPanel from "./FindingsPanel";
 
 /** A message shown to the Reviewer, with its code in small text for support. */
 export interface ShownError {
@@ -374,7 +375,7 @@ function SectionAssessmentPage({
               )}
               {(saved.assessment.state === "fail" ||
                 saved.assessment.state === "needs follow-up") && (
-                <p>The review now needs follow-up.</p>
+                <p>The review now needs follow-up. Record a finding below.</p>
               )}
             </div>
           )}
@@ -393,6 +394,15 @@ function SectionAssessmentPage({
               </ul>
             </>
           )}
+
+          <FindingsPanel
+            reviewId={reviewId}
+            platform={platform}
+            checklistItems={view.checklist_items}
+            paths={paths}
+            editable={editable}
+            onBack={onBack}
+          />
         </section>
       )}
     </>

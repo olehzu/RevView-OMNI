@@ -122,10 +122,12 @@ Backend, under `backend/`:
 
 Frontend, under `frontend/`:
 
-- `src/ass/assessment.ts` (new): API calls through the trunk's `request`; grid helpers (which answers are missing, the progress label); the area's error messages for `messageFor`.
-- `src/ass/SectionAssessmentPage.tsx` (new): the section view, the grid, the result and reason, the 3a1 alerts, the section's findings, the finding form with the 2a prompt and the 3a duplicate choice, and the Author's concur/dispute form.
+- `src/ass/assessment.ts` (new): API calls through the trunk's `request`; grid helpers (which answers are missing, the progress label); the assessment error messages for `messageFor`.
+- `src/ass/findings.ts` (new): the finding API calls, the 2a prompt and 3a duplicate helpers, and the finding error messages, which extend the assessment ones.
+- `src/ass/SectionAssessmentPage.tsx` (new): the section view, the grid, the result and reason, and the 3a1 alerts; it renders `FindingsPanel` below them.
+- `src/ass/FindingsPanel.tsx` (new): the section's findings, the finding form with the 2a prompt and the 3a duplicate choice, and the Author's concur/dispute form.
 - `src/rev/ReviewPackagePage.tsx` (reused, extended): lists the Review Sections with progress and "needs follow-up", with an Assess button per section that switches to `SectionAssessmentPage` by local state (no router, as rev.md decides).
-- Tests: `src/ass/assessment.test.ts` (new). No new packages.
+- Tests: `src/ass/assessment.test.ts` and `src/ass/findings.test.ts` (new). No new packages.
 
 ## Sequence
 
@@ -301,7 +303,7 @@ What the pages show for each code; the code is shown in small text under the mes
 | `FINDING_NOT_FOUND` | That finding no longer exists in this review. | Reloads the findings |
 | `REVIEW_PACKAGE_NOT_FOUND` and the shared codes | As on the review package page (rev.md, Error messages). | As there |
 
-These rows live in `src/ass/assessment.ts`; the shared codes and the fallback stay in the trunk's `src/errors.ts`.
+The assessment rows live in `src/ass/assessment.ts` and the finding rows in `src/ass/findings.ts`; the shared codes and the fallback stay in the trunk's `src/errors.ts`.
 
 ## Key decisions
 
