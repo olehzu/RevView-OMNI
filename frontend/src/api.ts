@@ -1,3 +1,5 @@
+import { getSession, setSession } from "./auth/session";
+
 const API_PREFIX = "/api/v1";
 
 /** Builds the URL of an application API resource, e.g. apiPath('/health'). */
@@ -94,6 +96,9 @@ export async function request<T>(
   let response: Response;
   try {
     const headers: Record<string, string> = { Accept: "application/json" };
+    const session = getSession();
+    if (session !== null)
+      headers.Authorization = `Bearer ${session.access_token}`;
     const init: RequestInit = { method, headers };
     if (jsonBody !== undefined) {
       headers["Content-Type"] = "application/json";
@@ -109,5 +114,12 @@ export async function request<T>(
   } catch {
     return unreachable();
   }
-  return parseEnvelope<T>(response.status, body);
+  const result = parseEnvelope<T>(response.status, body);
+  if (
+    !result.ok &&
+    (response.status === 401 || result.error.code === "DEMO_ACCESS_DENIED")
+  ) {
+    setSession(null);
+  }
+  return result;
 }

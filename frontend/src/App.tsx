@@ -1,12 +1,13 @@
 import { useState } from "react";
 import AppLayout from "./AppLayout";
+import AuthGate from "./auth/AuthGate";
 import ReviewCreationPage from "./rev/ReviewCreationPage";
 import ReviewPackagePage from "./rev/ReviewPackagePage";
 import TicketDashboard from "./rev/TicketDashboard";
 import { initialReviewId, type ReviewPackage } from "./rev/reviewPackage";
 import type { JiraTicket } from "./rev/tickets";
 
-function App() {
+function Workspace() {
   const [screen, setScreen] = useState<"dashboard" | "create" | "package">(
     () => (initialReviewId(window.location.search) ? "package" : "dashboard"),
   );
@@ -60,4 +61,10 @@ function App() {
   );
 }
 
-export default App;
+export default function App() {
+  return (
+    <AuthGate>
+      <Workspace />
+    </AuthGate>
+  );
+}
