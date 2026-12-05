@@ -2,14 +2,19 @@
 
 from threading import Lock
 
-from app.rev.models import AuditEvent, ReviewPackage
+from app.ass.models import SectionAssessment
+from app.rev.models import AuditEvent, Platform, ReviewPackage
+
+_AssessmentKey = tuple[str, Platform, str]
+"""Review id, Platform, Reviewer identity (design/ass.md, Key decisions)."""
 
 
 class ReviewPackageRepository:
-    """Holds copies and inserts a package with its creation audit event atomically."""
+    """Holds copies and inserts each change with its audit event atomically."""
 
     def __init__(self) -> None:
         self._packages: dict[str, ReviewPackage] = {}
+        self._assessments: dict[_AssessmentKey, SectionAssessment] = {}
         self._audit_events: list[AuditEvent] = []
         self._lock = Lock()
 
@@ -27,6 +32,32 @@ class ReviewPackageRepository:
             if package.review_id in self._packages:
                 return False
             self._packages[package.review_id] = package.model_copy(deep=True)
+            self._audit_events.append(event.model_copy(deep=True))
+            return True
+
+    def assessments(self, review_id: str) -> list[SectionAssessment]:
+        """Every Reviewer's Section Assessments for the review, first saved first."""
+        with self._lock:
+            return [
+                a.model_copy(deep=True)
+                for a in self._assessments.values()
+                if a.review_id == review_id
+            ]
+
+    def save_assessment(
+        self, assessment: SectionAssessment, event: AuditEvent, expected_version: int
+    ) -> bool:
+        """Replace the Reviewer's assessment and insert its event, or neither.
+
+        Refused (``False``) when the stored version is not ``expected_version``; ``0``
+        means none is stored yet (section 8.2.8).
+        """
+        key = (assessment.review_id, assessment.platform, assessment.reviewer_identity)
+        with self._lock:
+            stored = self._assessments.get(key)
+            if (stored.version if stored else 0) != expected_version:
+                return False
+            self._assessments[key] = assessment.model_copy(deep=True)
             self._audit_events.append(event.model_copy(deep=True))
             return True
 

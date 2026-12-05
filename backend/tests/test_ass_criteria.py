@@ -1,0 +1,249 @@
+"""Step 2's Checklist Item lookup, and the assessment store (design/ass.md, Tests).
+
+The template is the sandbox script's synthetic look-alike (section 8.2.10); each test
+edits its own copy.
+"""
+
+import subprocess
+import sys
+from collections.abc import Callable
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+from openpyxl import load_workbook
+from openpyxl.worksheet.worksheet import Worksheet
+
+from app.ass.criteria import ChecklistCriteria
+from app.ass.errors import ReviewTemplateUnavailable
+from app.ass.models import FileAssessment, SectionAssessment
+from app.cls.settings import ExportSettings
+from app.cls.templates import TemplateStore
+from app.rev.models import AuditEvent, Platform
+from app.rev.repository import ReviewPackageRepository
+
+CREATE_TEMPLATES = (
+    Path(__file__).resolve().parents[2]
+    / "sandbox"
+    / "templates"
+    / "create_templates.py"
+)
+CHECKLIST = "synthetic-review-checklist.xlsx"
+FIRST_TWO = ["Traces to ticket", "Does what is asked"]
+
+
+@pytest.fixture(scope="session")
+def template_source(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    out = tmp_path_factory.mktemp("templates")
+    subprocess.run(
+        [sys.executable, str(CREATE_TEMPLATES), "--out", str(out)],
+        check=True,
+        capture_output=True,
+    )
+    return out / CHECKLIST
+
+
+Edit = Callable[[Callable[[Worksheet], None]], ChecklistCriteria]
+
+
+@pytest.fixture
+def edited(template_source: Path, tmp_path: Path) -> Edit:
+    """Criteria over a copy of the template with ``change`` applied to its alpha tab."""
+
+    def make(change: Callable[[Worksheet], None]) -> ChecklistCriteria:
+        book = load_workbook(template_source)
+        change(book["Review Data - Alpha"])
+        path = tmp_path / CHECKLIST
+        book.save(path)
+        return ChecklistCriteria(
+            TemplateStore(ExportSettings(checklist_template=str(path)))
+        )
+
+    return make
+
+
+def _criteria(path: Path | None) -> ChecklistCriteria:
+    setting = None if path is None else str(path)
+    return ChecklistCriteria(TemplateStore(ExportSettings(checklist_template=setting)))
+
+
+def _unavailable(criteria: ChecklistCriteria, words: str) -> None:
+    with pytest.raises(ReviewTemplateUnavailable) as raised:
+        criteria.items(Platform.ALPHA)
+    assert raised.value.code == "REVIEW_TEMPLATE_UNAVAILABLE"
+    assert raised.value.status_code == 503
+    assert words in raised.value.message
+
+
+def test_items_are_the_cells_under_the_merged_compliance_check_heading(
+    template_source: Path,
+):
+    criteria = _criteria(template_source)
+    for platform in Platform:
+        items = criteria.items(platform)
+        assert len(items) == 10
+        assert items[:2] == FIRST_TWO
+
+
+def test_the_tab_is_found_by_its_platform_suffix_ignoring_case(edited: Edit):
+    def rename(sheet: Worksheet) -> None:
+        sheet.title = "REVIEW DATA - ALPHA "
+
+    assert edited(rename).items(Platform.ALPHA)[:2] == FIRST_TWO
+
+
+def test_labels_match_trimmed_and_ignoring_case(edited: Edit):
+    def respell(sheet: Worksheet) -> None:
+        sheet["A5"] = "  filename "
+        sheet["H5"] = " COMPLIANCE check"
+        sheet["H6"] = "  Traces to ticket  "
+
+    assert edited(respell).items(Platform.ALPHA)[:2] == FIRST_TWO
+
+
+def test_a_moved_header_row_still_works(edited: Edit):
+    def insert_rows(sheet: Worksheet) -> None:
+        # Move the header by rewriting it lower down: openpyxl's insert_rows does not
+        # move merged ranges, so build the same structure three rows further down.
+        heading = [r for r in sheet.merged_cells.ranges if r.min_row == 5]
+        for r in heading:
+            sheet.unmerge_cells(str(r))
+        names = [sheet.cell(6, c).value for c in range(8, 18)]
+        for row in (5, 6):
+            for column in range(1, 24):
+                sheet.cell(row, column).value = None
+        sheet["A8"] = "Filename"
+        sheet["H8"] = "Compliance Check"
+        sheet.merge_cells("H8:Q8")
+        for offset, name in enumerate(names):
+            sheet.cell(9, 8 + offset).value = name
+
+    assert edited(insert_rows).items(Platform.ALPHA)[:2] == FIRST_TWO
+
+
+def test_a_template_with_no_path_is_unavailable():
+    _unavailable(_criteria(None), "Review Checklist template is not configured")
+
+
+def test_a_missing_template_file_is_unavailable_and_its_path_is_not_shown(
+    tmp_path: Path,
+):
+    path = tmp_path / "secret-folder" / CHECKLIST
+    with pytest.raises(ReviewTemplateUnavailable) as raised:
+        _criteria(path).items(Platform.ALPHA)
+    assert "is missing" in raised.value.message
+    assert "secret-folder" not in raised.value.message
+
+
+@pytest.mark.parametrize("title", ["Review Data - Gamma", "Other - Alpha"])
+def test_no_tab_or_several_tabs_for_the_platform_is_unavailable(
+    edited: Edit, title: str
+):
+    def retitle(sheet: Worksheet) -> None:
+        if title.endswith("Gamma"):
+            sheet.title = title
+        else:
+            sheet.parent.copy_worksheet(sheet).title = title
+
+    _unavailable(edited(retitle), "tab for the alpha Platform")
+
+
+def test_a_missing_filename_label_is_unavailable(edited: Edit):
+    def drop(sheet: Worksheet) -> None:
+        sheet["A5"] = "File"
+
+    _unavailable(edited(drop), 'no "Filename" label')
+
+
+def test_a_repeated_filename_label_is_unavailable(edited: Edit):
+    def repeat(sheet: Worksheet) -> None:
+        sheet["A40"] = "Filename"
+
+    _unavailable(edited(repeat), 'more than one "Filename" label')
+
+
+def test_a_missing_or_repeated_heading_is_unavailable(edited: Edit):
+    def drop(sheet: Worksheet) -> None:
+        sheet["H5"] = "Checks"
+
+    def repeat(sheet: Worksheet) -> None:
+        sheet["X5"] = "Compliance Check"
+
+    _unavailable(edited(drop), 'no "Compliance Check" heading')
+    _unavailable(edited(repeat), 'more than one "Compliance Check" heading')
+
+
+def test_an_unmerged_heading_is_unavailable(edited: Edit):
+    def unmerge(sheet: Worksheet) -> None:
+        sheet.unmerge_cells("H5:Q5")
+        sheet["H5"] = "Compliance Check"
+
+    _unavailable(edited(unmerge), "spans no columns")
+
+
+def test_an_empty_item_name_is_unavailable(edited: Edit):
+    def blank(sheet: Worksheet) -> None:
+        sheet["J6"] = "   "
+
+    _unavailable(edited(blank), "empty Checklist Item")
+
+
+def test_two_items_with_the_same_name_are_unavailable(edited: Edit):
+    def same(sheet: Worksheet) -> None:
+        sheet["I6"] = " traces TO ticket"
+
+    _unavailable(edited(same), "same name")
+
+
+# The assessment store (section 8.2.8).
+
+NOW = datetime(2026, 12, 5, 18, 0, tzinfo=UTC)
+
+
+def _assessment(version: int, reviewer: str = "Reviewer A") -> SectionAssessment:
+    return SectionAssessment(
+        review_id="rev-9",
+        platform=Platform.ALPHA,
+        reviewer_identity=reviewer,
+        result=None,
+        reason=None,
+        files=[FileAssessment(path="code/alpha/branches/b/x.c")],
+        version=version,
+        updated_at_utc=NOW,
+    )
+
+
+def _event(n: int) -> AuditEvent:
+    return AuditEvent(
+        event_id=f"evt-{n}",
+        actor_identity="Reviewer A",
+        action="section assessment saved",
+        review_id="rev-9",
+        result="alpha: in progress",
+        occurred_at_utc=NOW,
+    )
+
+
+def test_save_assessment_inserts_it_with_its_event_and_refuses_a_stale_version():
+    repository = ReviewPackageRepository()
+
+    assert repository.save_assessment(_assessment(1), _event(1), expected_version=0)
+    assert repository.save_assessment(_assessment(2), _event(2), expected_version=1)
+    # Stale: the stored version is 2. Nothing changes.
+    assert not repository.save_assessment(_assessment(3), _event(3), expected_version=1)
+    assert not repository.save_assessment(_assessment(1), _event(4), expected_version=0)
+
+    assert [a.version for a in repository.assessments("rev-9")] == [2]
+    assert [e.event_id for e in repository.audit_events()] == ["evt-1", "evt-2"]
+
+
+def test_each_reviewer_has_their_own_assessment():
+    repository = ReviewPackageRepository()
+    repository.save_assessment(_assessment(1, "Reviewer A"), _event(1), 0)
+    repository.save_assessment(_assessment(1, "Reviewer B"), _event(2), 0)
+
+    assert {a.reviewer_identity for a in repository.assessments("rev-9")} == {
+        "Reviewer A",
+        "Reviewer B",
+    }
+    assert repository.assessments("rev-other") == []
