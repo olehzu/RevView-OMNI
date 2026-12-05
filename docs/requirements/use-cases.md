@@ -27,6 +27,8 @@ Use cases are identified as `UC-<AREA>-<slug>`, where the area code groups relat
 | 2026-10-18 | 0.1 | Business Rules fields cite only rules defined in business-rules.md | Oleh Zubariev |
 | 2026-11-13 | 0.2 draft | Propose artifact export and clarify scenario flow; preserve automatic assembly and current business-rule citations | Ralph Castilleja (proposed revision) |
 | 2026-11-16 | 0.2 draft | Apply the 2026-11-06 package organization (issue #45); preserve remaining client questions | Ralph Castilleja |
+| 2026-12-05 | 0.3 draft | `UC-ASS-assess-review-section`: add the deferred result and the per-file checklist answers, and leave closure to `UC-CLS-close-review`; `UC-ASS-record-findings`: cite the glossary's Review Comment ([design/ass.md](../design/ass.md)) | Oleh Zubariev |
+| 2026-12-05 | 0.3 draft | `UC-CLS-close-review`: extension 2a2 resolves the section through `UC-ASS-assess-review-section` instead of documenting a deferred closure the use case never defines; add `UC-CLS-export-review-artifacts` to Related Use Cases ([design/cls.md](../design/cls.md)) | Oleh Zubariev |
 
 ---
 
@@ -377,8 +379,8 @@ See `OI-57` through `OI-59` for the dashboard and manual-entry decisions.
     - 4a1. The reviewer creates a finding tied to the relevant checklist item, file, and line reference.
     - 4a2. The system records the finding and updates the review as needing follow-up.
 - **5a. The reviewer submits an incomplete assessment:**
-    - 5a1. The system prevents closure while required sections remain unresolved.
-    - 5a2. The reviewer completes the missing entries or marks the section as deferred.
+    - 5a1. The system saves what was entered and keeps the section unresolved, which prevents closure under `UC-CLS-close-review` extension 2a.
+    - 5a2. The reviewer completes the missing entries or marks the section as deferred, giving a reason. A deferred section remains unresolved.
 
 **Priority:** High
 **Frequency of Use:** Frequent; each review section is assessed by one or more reviewers.
@@ -388,7 +390,8 @@ See `OI-57` through `OI-59` for the dashboard and manual-entry decisions.
 
 | Property name | Data type | Validation rule | Security or access concerns | Glossary reference |
 |---|---|---|---|---|
-| section_result | Enum | Required; values: pass, fail, needs follow-up | Reviewer-only edit; author may view | Review section |
+| section_result | Enum | Required to resolve the section; values: pass, fail, needs follow-up, deferred (deferred requires a reason and leaves the section unresolved) | Reviewer-only edit; author may view | Review section |
+| checklist_answers | Enum per Changed File and Checklist Item | Values Y, N, N/A (Compliant, Not compliant, Not applicable); every answer required before pass, fail, or needs follow-up | Reviewer-only edit; author may view | Compliance Result |
 | checklist_reference | String | Required when the result is based on a checklist item | Access limited to project participants | Review checklist |
 | file_reference | String | Optional but required when recorded against a file | Scope limited by project permissions | Repository |
 | line_reference | String | Optional; valid when file reference exists | Restricted to the review package participants | Review artifact |
@@ -449,7 +452,7 @@ See `OI-57` through `OI-59` for the dashboard and manual-entry decisions.
 | Property name | Data type | Validation rule | Security or access concerns | Glossary reference |
 |---|---|---|---|---|
 | finding_id | String | Required; unique within review | Restricted to review participants | Review artifact |
-| finding_description | Text | Required | Access limited to review participants | Review finding |
+| finding_description | Text | Required | Access limited to review participants | Review Comment |
 | severity | Enum | Optional; if used, must be defined by policy | Restricted to internal reviewer roles | Review record |
 | resolution_status | Enum | Required after author response | Audit visibility | Review artifact |
 
@@ -493,7 +496,7 @@ See `OI-57` through `OI-59` for the dashboard and manual-entry decisions.
 
 - **2a. A required section remains incomplete:**
     - 2a1. The system prevents closure and identifies the incomplete section.
-    - 2a2. The moderator or author resolves the issue or documents the reason for deferred closure.
+    - 2a2. A Reviewer resolves the section under `UC-ASS-assess-review-section`, where a section left unresolved is marked deferred with its reason; the review stays open until then, and the moderator or author initiates closure again.
 - **3a. Review findings remain unresolved:**
     - 3a1. The system records the unresolved findings with their status.
     - 3a2. The review may remain open or be closed with formal disposition, depending on policy.
@@ -514,7 +517,7 @@ See `OI-57` through `OI-59` for the dashboard and manual-entry decisions.
 | evidence_package | Attachment | Required for retained review evidence | Sensitive operational data | Review artifact |
 | closure_user | String | Required | Access limited to authorized internal roles | Moderator |
 
-**Related Use Cases:** `UC-ASS-record-findings`, `UC-ASS-assess-review-section`
+**Related Use Cases:** `UC-ASS-record-findings`, `UC-ASS-assess-review-section`, `UC-CLS-export-review-artifacts`
 **Assumptions:** The organization maintains a formal policy for recording review outcomes and retained evidence.
 **Open Issues:** The exact closure criteria and required retention period still need sponsor confirmation.
 
