@@ -7,9 +7,11 @@ import {
   type ApiError,
   type ApiResult,
   apiPath,
+  browserFetch,
   type Fetch,
   parseEnvelope,
   request,
+  unreachable,
 } from "../api";
 import type { AreaMessages } from "../errors";
 import {
@@ -112,12 +114,6 @@ export function reloadAfterExportError(code: string): boolean {
   return code === "REVIEW_PACKAGE_NOT_EXPORTABLE";
 }
 
-const browserFetch: Fetch = (input, init) => fetch(input, init);
-
-function unreachable(message: string): { ok: false; error: ApiError } {
-  return { ok: false, error: { code: API_UNREACHABLE, message, source: null } };
-}
-
 /**
  * Fetches one committed file at the export's Revision (step 5). The file comes
  * back as a Blob; a failure keeps the envelope and is read with parseEnvelope,
@@ -149,7 +145,7 @@ export async function downloadFile(
   try {
     body = await response.json();
   } catch {
-    return unreachable("No response envelope came back from the application.");
+    return unreachable();
   }
   const result = parseEnvelope<never>(response.status, body);
   return result.ok

@@ -68,7 +68,7 @@ function ExportPanel({
   }
 
   async function runExport() {
-    if (busy || exporting || !canExport(pkg)) {
+    if (busy || exporting || downloading !== null || !canExport(pkg)) {
       return;
     }
     setExporting(true);
@@ -96,7 +96,7 @@ function ExportPanel({
       <button
         type="button"
         onClick={() => void runExport()}
-        disabled={busy || exporting || !canExport(pkg)}
+        disabled={busy || exporting || downloading !== null || !canExport(pkg)}
       >
         {exporting ? "Exporting…" : "Export to SVN"}
       </button>
