@@ -3,11 +3,13 @@
 from enum import StrEnum
 from threading import Lock
 
-from app.ass.models import SectionAssessment
+from app.ass.models import ReviewComment, SectionAssessment
 from app.rev.models import AuditEvent, Platform, ReviewPackage, ReviewPackageStatus
 
 _AssessmentKey = tuple[str, Platform, str]
 """Review id, Platform, Reviewer identity (design/ass.md, Key decisions)."""
+_CommentKey = tuple[str, str]
+"""Review id, finding id."""
 
 
 class AssessmentSave(StrEnum):
@@ -17,12 +19,21 @@ class AssessmentSave(StrEnum):
     STALE = "stale"
 
 
+class CommentSave(StrEnum):
+    SAVED = "saved"
+    NOT_OPEN = "not open"
+    """The package is gone or no longer in the status findings need (PRE-1)."""
+    STALE = "stale"
+    """A newer version is stored, or, for a new finding, its id is already taken."""
+
+
 class ReviewPackageRepository:
     """Holds copies and inserts each change with its audit event atomically."""
 
     def __init__(self) -> None:
         self._packages: dict[str, ReviewPackage] = {}
         self._assessments: dict[_AssessmentKey, SectionAssessment] = {}
+        self._comments: dict[_CommentKey, ReviewComment] = {}
         self._audit_events: list[AuditEvent] = []
         self._lock = Lock()
 
@@ -76,6 +87,40 @@ class ReviewPackageRepository:
             self._assessments[key] = assessment.model_copy(deep=True)
             self._audit_events.append(event.model_copy(deep=True))
             return AssessmentSave.SAVED
+
+    def comments(self, review_id: str) -> list[ReviewComment]:
+        """The review's findings, ordered by id (``F-1``, ``F-2``, …)."""
+        with self._lock:
+            found = [
+                c.model_copy(deep=True)
+                for c in self._comments.values()
+                if c.review_id == review_id
+            ]
+        return sorted(found, key=lambda c: c.number)
+
+    def save_comment(
+        self,
+        comment: ReviewComment,
+        event: AuditEvent,
+        expected_version: int,
+        open_status: ReviewPackageStatus,
+    ) -> CommentSave:
+        """Insert or replace the finding and insert its event, or neither.
+
+        As ``save_assessment``: the status and version checks run in the same lock
+        hold as the write. ``0`` means a new finding, refused if its id is taken.
+        """
+        key = (comment.review_id, comment.finding_id)
+        with self._lock:
+            package = self._packages.get(comment.review_id)
+            if package is None or package.status != open_status:
+                return CommentSave.NOT_OPEN
+            stored = self._comments.get(key)
+            if (stored.version if stored else 0) != expected_version:
+                return CommentSave.STALE
+            self._comments[key] = comment.model_copy(deep=True)
+            self._audit_events.append(event.model_copy(deep=True))
+            return CommentSave.SAVED
 
     def audit_events(self) -> list[AuditEvent]:
         with self._lock:
