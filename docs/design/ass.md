@@ -84,6 +84,7 @@ classDiagram
         +assessments(reviewId) List~SectionAssessment~
         +save_assessment(assessment, event, expectedVersion) bool
         +comments(reviewId) List~ReviewComment~
+        +create_comment(draft, makeEvent) ReviewComment
         +save_comment(comment, event, expectedVersion) bool
     }
     class SectionAssessment { <<new>> }
@@ -111,7 +112,7 @@ Backend, under `backend/`:
 - `app/ass/criteria.py` (new): `ChecklistCriteria`. Reads each Platform tab's Checklist Item names from the template opened by `TemplateStore` (see Key decisions for the lookup).
 - `app/ass/models.py` (new): `SectionAssessment`, `FileAssessment`, `ComplianceAnswer` (`Y`, `N`, `N/A`), `SectionResult` (`pass`, `fail`, `needs follow-up`, `deferred`), `ReviewComment`, `ResolutionStatus` (`open`, `concurred`, `disputed`), `AuthorPosition` (`concur`, `dispute`), and the response models.
 - `app/ass/identity.py` (new): the server-configured synthetic Reviewer identity, used until the Identity component supplies the authenticated principal.
-- `app/rev/repository.py` (reused, extended): assessment and Review Comment storage beside the packages, with `save_assessment` and `save_comment` inserting the record and its Audit Event under the existing lock and refusing a stale version.
+- `app/rev/repository.py` (reused, extended): assessment and Review Comment storage beside the packages, with `save_assessment`, `create_comment`, and `save_comment` inserting the record and its Audit Event under the existing lock and refusing a stale version.
 - `app/rev/models.py` (reused, extended): `ReviewPackage`, `AuditEvent`. `ReviewPackageStatus` gains "Notified", spelled as `UC-NOT-notify-reviewers` spells it. Nothing in this area moves a package into it; that transition stays with `UC-NOT-notify-reviewers`.
 - `app/rev/fixtures.py` and `app/rev/router.py` (reused, extended): seed one more Synthetic Data Review Package at startup, already "Notified", with Diffs on two Platforms, a Review Checklist with those two tabs, and a preselected Jenkins Build. It is the only way to reach assessment in the browser until `UC-NOT-notify-reviewers` is built (see Key decisions).
 - `app/rev/clock.py` (reused): the replaceable UTC clock for `updated_at_utc`, `created_at_utc`, and Audit Events.
@@ -221,7 +222,7 @@ sequenceDiagram
             P->>API: POST again with confirm_new true (step 3a2)
         end
     else valid
-        F->>DB: save_comment(finding F-n, status open, Audit Event) (step 4)
+        F->>DB: create_comment(finding, status open, Audit Event), numbered F-n under the lock (step 4)
         F-->>P: 201, the finding (step 4)
         P-->>Rv: the review shows needs follow-up (step 5)
     end
@@ -341,7 +342,7 @@ _[Only the decisions a reader could not recover from the code. **Each one names 
 - Saving replaces the Reviewer's whole assessment for that section; a file absent from `files` has no answers.
 - `line` is a string as the Reviewer typed it (for example `42` or `40-48`), trimmed; it is not checked against the Diff.
 - A finding's `checklist_item` and `file_path` are checked against the section's tab, exactly as the grid's are.
-- Finding ids are `F-1`, `F-2`, … in creation order within a review, never reused.
+- Finding ids are `F-1`, `F-2`, … in creation order within a review, never reused. The repository's `create_comment` chooses the number in the same lock hold as the insert, so two findings recorded at once never share an id, and a new finding is never answered with `FINDING_STALE`; `save_comment` is for edits and Author Responses only.
 - The Reviewer may edit their own assessment and findings while the package is "Notified"; re-opened reviews are not designed.
 - "Notified" is matched exactly, the spelling `UC-NOT-notify-reviewers` uses; every other status is not open.
 - Until sign-in lands, any identity counts as assigned; tests use a test-only identity override for the second Reviewer and the Author. In local mode the page shows both the Reviewer's and the Author's forms.

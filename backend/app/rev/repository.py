@@ -1,5 +1,6 @@
 """The in-memory Review Package store used by the v1.0.0 demo."""
 
+from collections.abc import Callable
 from enum import StrEnum
 from threading import Lock
 
@@ -24,7 +25,7 @@ class CommentSave(StrEnum):
     NOT_OPEN = "not open"
     """The package is gone or no longer in the status findings need (PRE-1)."""
     STALE = "stale"
-    """A newer version is stored, or, for a new finding, its id is already taken."""
+    """A newer version is stored, or no such finding is."""
 
 
 class ReviewPackageRepository:
@@ -98,6 +99,38 @@ class ReviewPackageRepository:
             ]
         return sorted(found, key=lambda c: c.number)
 
+    def create_comment(
+        self,
+        draft: ReviewComment,
+        make_event: Callable[[ReviewComment], AuditEvent],
+        open_status: ReviewPackageStatus,
+    ) -> ReviewComment | None:
+        """Number a new finding, insert it and its event, and return it; or, when the
+        package is gone or not in ``open_status``, insert neither and return None.
+
+        The number is one past the review's highest, chosen in the same lock hold as
+        the write, so two findings recorded at once never share an id and a new
+        finding is never refused as stale. ``draft``'s id and version are ignored;
+        ``make_event`` gets the numbered finding so the event can name it.
+        """
+        with self._lock:
+            package = self._packages.get(draft.review_id)
+            if package is None or package.status != open_status:
+                return None
+            numbers = [
+                c.number
+                for c in self._comments.values()
+                if c.review_id == draft.review_id
+            ]
+            comment = draft.model_copy(
+                update={"finding_id": f"F-{max(numbers, default=0) + 1}", "version": 1},
+                deep=True,
+            )
+            event = make_event(comment)
+            self._comments[(comment.review_id, comment.finding_id)] = comment
+            self._audit_events.append(event.model_copy(deep=True))
+            return comment.model_copy(deep=True)
+
     def save_comment(
         self,
         comment: ReviewComment,
@@ -105,10 +138,11 @@ class ReviewPackageRepository:
         expected_version: int,
         open_status: ReviewPackageStatus,
     ) -> CommentSave:
-        """Insert or replace the finding and insert its event, or neither.
+        """Replace a stored finding and insert its event, or neither.
 
         As ``save_assessment``: the status and version checks run in the same lock
-        hold as the write. ``0`` means a new finding, refused if its id is taken.
+        hold as the write. Only an edit or an Author Response comes here; a new
+        finding goes through ``create_comment``.
         """
         key = (comment.review_id, comment.finding_id)
         with self._lock:
@@ -116,7 +150,7 @@ class ReviewPackageRepository:
             if package is None or package.status != open_status:
                 return CommentSave.NOT_OPEN
             stored = self._comments.get(key)
-            if (stored.version if stored else 0) != expected_version:
+            if stored is None or stored.version != expected_version:
                 return CommentSave.STALE
             self._comments[key] = comment.model_copy(deep=True)
             self._audit_events.append(event.model_copy(deep=True))

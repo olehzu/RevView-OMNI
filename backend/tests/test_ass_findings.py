@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -161,62 +162,102 @@ def _comment(
     )
 
 
-def _event(review_id: str = REVIEW_ID) -> AuditEvent:
+def _event(comment: ReviewComment) -> AuditEvent:
     return AuditEvent(
-        event_id="evt-test",
+        event_id=f"evt-{comment.finding_id}-{comment.version}",
         actor_identity=SYNTHETIC_REVIEWER,
         action="finding recorded",
-        review_id=review_id,
-        result="F-1: open",
+        review_id=comment.review_id,
+        result=f"{comment.finding_id}: {comment.resolution_status.value}",
         occurred_at_utc=NOW,
     )
 
 
-def _insert(world: World, comment: ReviewComment, expected: int = 0) -> CommentSave:
-    return world.repository.save_comment(
-        comment, _event(comment.review_id), expected, ReviewPackageStatus.NOTIFIED
+def _insert(
+    world: World,
+    status: ResolutionStatus = ResolutionStatus.OPEN,
+    review_id: str = REVIEW_ID,
+) -> ReviewComment | None:
+    """Create a finding; the store numbers it."""
+    return world.repository.create_comment(
+        _comment(0, status, review_id=review_id),
+        _event,
+        ReviewPackageStatus.NOTIFIED,
     )
 
 
-# The finding store (trunk): comments() and save_comment().
+def _edit(world: World, comment: ReviewComment, expected: int) -> CommentSave:
+    return world.repository.save_comment(
+        comment, _event(comment), expected, ReviewPackageStatus.NOTIFIED
+    )
 
 
-def test_the_store_lists_a_reviews_findings_by_number(world: World):
-    for n in (2, 10, 1):
-        assert _insert(world, _comment(n)) == CommentSave.SAVED
-    assert [c.finding_id for c in world.repository.comments(REVIEW_ID)] == [
-        "F-1",
-        "F-2",
-        "F-10",
-    ]
+# The finding store (trunk): comments(), create_comment(), and save_comment().
+
+
+def test_the_store_numbers_new_findings_and_lists_them_by_number(world: World):
+    created = [_insert(world) for _ in range(10)]
+    assert [c.finding_id for c in created if c] == [f"F-{n}" for n in range(1, 11)]
+    assert all(c is not None and c.version == 1 for c in created)
+    listed = [c.finding_id for c in world.repository.comments(REVIEW_ID)]
+    assert listed == [f"F-{n}" for n in range(1, 11)]  # F-10 after F-2
     assert world.repository.comments("rev-unknown") == []
-    assert len(world.events()) == 3
+    # Each event names the number the store chose.
+    assert [e.result for e in world.events()] == [f"F-{n}: open" for n in range(1, 11)]
 
 
-def test_the_store_refuses_a_stale_version_or_a_taken_id_and_saves_nothing(
-    world: World,
-):
-    assert _insert(world, _comment(1)) == CommentSave.SAVED
-    assert _insert(world, _comment(1)) == CommentSave.STALE  # the id is taken
-    assert _insert(world, _comment(1, version=3), expected=2) == CommentSave.STALE
-    assert _insert(world, _comment(1, version=2), expected=1) == CommentSave.SAVED
+def test_findings_recorded_at_the_same_moment_get_different_numbers(world: World):
+    """Two Reviewers recording at once never share an id, and neither is refused."""
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        created = list(pool.map(lambda _: _insert(world), range(40)))
+    assert all(c is not None for c in created)
+    ids = sorted(c.number for c in created if c)
+    assert ids == list(range(1, 41))
+    assert len(world.events()) == 40
+
+
+def test_each_review_numbers_its_own_findings(world: World):
+    world.repository.save(
+        fixtures.notified_review_package().model_copy(update={"review_id": "rev-other"})
+    )
+    _insert(world)
+    other = _insert(world, review_id="rev-other")
+    assert other is not None and other.finding_id == "F-1"
+
+
+def test_the_store_refuses_a_stale_or_unknown_edit_and_saves_nothing(world: World):
+    first = _insert(world)
+    assert first is not None
+    edited = first.model_copy(update={"version": 2, "description": "Edited."})
+    assert _edit(world, edited, expected=2) == CommentSave.STALE
+    unknown = first.model_copy(update={"finding_id": "F-9", "version": 1})
+    assert _edit(world, unknown, expected=0) == CommentSave.STALE
+    assert _edit(world, edited, expected=1) == CommentSave.SAVED
     [stored] = world.repository.comments(REVIEW_ID)
-    assert stored.version == 2
+    assert (stored.version, stored.description) == (2, "Edited.")
     assert len(world.events()) == 2
 
 
 def test_the_store_saves_no_finding_outside_the_open_status(world: World):
+    first = _insert(world)
+    assert first is not None
     world.store(status=ReviewPackageStatus.MATERIALS_ASSEMBLED)
-    assert _insert(world, _comment(1)) == CommentSave.NOT_OPEN
-    assert _insert(world, _comment(1, review_id="rev-unknown")) == CommentSave.NOT_OPEN
-    assert world.repository.comments(REVIEW_ID) == []
-    assert world.events() == []
+    assert _insert(world) is None
+    assert _insert(world, review_id="rev-unknown") is None
+    edited = first.model_copy(update={"version": 2})
+    assert _edit(world, edited, expected=1) == CommentSave.NOT_OPEN
+    assert [c.version for c in world.repository.comments(REVIEW_ID)] == [1]
+    assert len(world.events()) == 1
 
 
 def test_the_store_hands_out_copies(world: World):
-    comment = _comment(1)
-    _insert(world, comment)
-    comment.description = "changed after saving"
+    draft = _comment(0)
+    created = world.repository.create_comment(
+        draft, _event, ReviewPackageStatus.NOTIFIED
+    )
+    assert created is not None
+    draft.description = "changed after saving"
+    created.description = "changed after creating"
     [stored] = world.repository.comments(REVIEW_ID)
     stored.description = "changed after reading"
     assert world.repository.comments(REVIEW_ID)[0].description == "A synthetic finding."
@@ -237,12 +278,12 @@ def test_an_open_or_disputed_finding_makes_the_review_need_follow_up(
     world: World, status: ResolutionStatus, expected: bool
 ):
     assert world.follow_up() is False
-    _insert(world, _comment(1, status))
+    _insert(world, status)
     assert world.follow_up() is expected
 
 
 def test_a_concurred_finding_leaves_a_failed_section_needing_follow_up(world: World):
-    _insert(world, _comment(1, ResolutionStatus.CONCURRED))
+    _insert(world, ResolutionStatus.CONCURRED)
     world.save_assessment("pass")
     assert world.follow_up() is False
     world.save_assessment("fail", answer="N", version=1)
@@ -254,5 +295,5 @@ def test_another_reviews_findings_do_not_count(world: World):
         update={"review_id": "rev-other"}
     )
     world.repository.save(other)
-    _insert(world, _comment(1, review_id="rev-other"))
+    _insert(world, review_id="rev-other")
     assert world.follow_up() is False
