@@ -27,6 +27,7 @@ Use cases are identified as `UC-<AREA>-<slug>`, where the area code groups relat
 | 2026-10-18 | 0.1 | Business Rules fields cite only rules defined in business-rules.md | Oleh Zubariev |
 | 2026-11-13 | 0.2 draft | Propose artifact export and clarify scenario flow; preserve automatic assembly and current business-rule citations | Ralph Castilleja (proposed revision) |
 | 2026-11-16 | 0.2 draft | Apply the 2026-11-06 package organization (issue #45); preserve remaining client questions | Ralph Castilleja |
+| 2026-12-05 | 0.3 draft | `UC-CLS-export-review-artifacts` step 5: the participant can open each committed file, so the export is usable where the SVN location is not reachable from the browser | Oleh Zubariev |
 | 2026-12-05 | 0.3 draft | `UC-ASS-assess-review-section`: add the deferred result and the per-file checklist answers, and leave closure to `UC-CLS-close-review`; `UC-ASS-record-findings`: cite the glossary's Review Comment ([design/ass.md](../design/ass.md)) | Oleh Zubariev |
 | 2026-12-05 | 0.3 draft | `UC-CLS-close-review`: extension 2a2 resolves the section through `UC-ASS-assess-review-section` instead of documenting a deferred closure the use case never defines; add `UC-CLS-export-review-artifacts` to Related Use Cases ([design/cls.md](../design/cls.md)) | Oleh Zubariev |
 
@@ -552,7 +553,7 @@ See `OI-57` through `OI-59` for the dashboard and manual-entry decisions.
 3. The system validates the ticket key and confirms that the review contains at least one Changed File and the corresponding Diff.
    The system populates one Excel Review Checklist with Platform tabs and one Word Review Record using the review's stored evidence and Reviewer entries, as mapped below.
 4. The system commits both documents and all corresponding Diff files together to `reviews/<ticket>/` through the Integration Gateway's SVN adapter.
-5. The system reports the SVN location and committed revision to the participant and audits the successful export.
+5. The system reports the SVN location and committed revision to the participant, lets the participant open each committed file, and audits the successful export.
 
 **Extensions:**
 
