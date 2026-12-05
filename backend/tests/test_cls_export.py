@@ -15,6 +15,7 @@ from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 import docx
 import pytest
@@ -813,3 +814,115 @@ def test_the_log_line_names_the_outcome_but_no_content_or_path(
     assert "outcome=exported" in lines[0] and f"revision={revision}" in lines[0]
     assert "SYNTHETIC_TIMEOUT" not in caplog.text
     assert str(world.checklist) not in caplog.text
+
+
+# Step 5: opening an exported file (download amendment, 2026-12-05).
+
+CONTENT_TYPES = {
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".diff": "text/plain; charset=utf-8",
+}
+
+
+def _download(w: World, name: str, revision: Any, review_id: str = REVIEW_ID) -> Any:
+    path = f"/api/v1/review-packages/{review_id}/export/files/{quote(name, safe='')}"
+    query = "" if revision is None else f"?revision={revision}"
+    return w.client.get(path + query)
+
+
+def _error(response: Any, status: int, code: str) -> dict[str, Any]:
+    assert response.status_code == status
+    error: dict[str, Any] = response.json()["error"]
+    assert error["code"] == code
+    return error
+
+
+def test_each_exported_file_downloads_as_committed(world: World):
+    data = world.export().json()["data"]
+    commit = world.commit()
+
+    for name in data["files"]:
+        response = _download(world, name, data["revision"])
+
+        assert response.status_code == 200
+        assert response.content == commit.files[name]
+        assert response.headers["content-type"] == CONTENT_TYPES[Path(name).suffix]
+        disposition = response.headers["content-disposition"]
+        assert disposition.startswith("attachment;")
+        assert f'filename="{name}"' in disposition
+        assert f"filename*=UTF-8''{quote(name, safe='')}" in disposition
+
+
+@pytest.mark.parametrize(
+    "name", ["../x", "SYN-2 Review Checklist.xlsx", "unknown.txt", "../../code/x.c"]
+)
+def test_a_name_not_this_packages_is_not_found_and_svn_is_not_read(
+    world: World, name: str
+):
+    revision = world.export().json()["data"]["revision"]
+
+    _error(_download(world, name, revision), 404, "EXPORT_FILE_NOT_FOUND")
+    assert "read_file" not in world.svn.calls
+
+
+def test_a_file_absent_at_that_revision_is_not_found(world: World):
+    revision = int(world.export().json()["data"]["revision"])
+
+    _error(_download(world, CHECKLIST_FILE, revision - 1), 404, "EXPORT_FILE_NOT_FOUND")
+
+
+@pytest.mark.parametrize("revision", [None, "0", "-1", "abc"])
+def test_a_missing_or_bad_revision_is_a_validation_failure(
+    world: World, revision: str | None
+):
+    world.export()
+
+    _error(_download(world, CHECKLIST_FILE, revision), 422, "VALIDATION_FAILED")
+    assert "read_file" not in world.svn.calls
+
+
+def test_svn_not_answering_a_download_is_unavailable(world: World):
+    revision = world.export().json()["data"]["revision"]
+    world.svn.fail_on = {"read_file"}
+
+    error = _error(_download(world, CHECKLIST_FILE, revision), 503, "SVN_UNAVAILABLE")
+    assert error["source"] == "SVN"
+
+
+def test_a_download_for_an_unknown_package_is_not_found(world: World):
+    response = _download(world, CHECKLIST_FILE, 1, review_id="rev-none")
+
+    _error(response, 404, "REVIEW_PACKAGE_NOT_FOUND")
+    assert "read_file" not in world.svn.calls
+
+
+@pytest.mark.parametrize("key", ["..", "SYN/1"])
+def test_an_unsafe_ticket_key_downloads_nothing(world: World, key: str):
+    world.store(jira_ticket_key=key)
+
+    response = _download(world, f"{key} Review Checklist.xlsx", 1)
+
+    _error(response, 404, "EXPORT_FILE_NOT_FOUND")
+    assert "read_file" not in world.svn.calls
+
+
+def test_the_download_log_line_names_the_file_but_not_its_content(
+    world: World, caplog: pytest.LogCaptureFixture
+):
+    revision = world.export().json()["data"]["revision"]
+    name = f"{TICKET}-shared-tools.diff"
+
+    with caplog.at_level(logging.INFO, logger="app.cls.export"):
+        _download(world, name, revision)
+        _download(world, "unknown.txt", revision)
+
+    lines = [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == "app.cls.export" and r.getMessage().startswith("download ")
+    ]
+    assert len(lines) == 2
+    assert f"name={name!r}" in lines[0] and "outcome=downloaded" in lines[0]
+    assert "code=EXPORT_FILE_NOT_FOUND" in lines[1]
+    assert "SYNTHETIC_TIMEOUT" not in caplog.text

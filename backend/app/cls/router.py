@@ -1,4 +1,5 @@
-"""The export endpoint for UC-CLS-export-review-artifacts (design/cls.md, API contract).
+"""The export and download endpoints for UC-CLS-export-review-artifacts (design/cls.md,
+API contract).
 
 Sign-in is not built yet (``SEC-authenticated-access``), so like the other routes this
 runs on a developer's machine with Synthetic Data. When it lands, this route gets no
@@ -6,9 +7,11 @@ exemption, and the caller must be the package's Author (OI-48, provisional).
 """
 
 from dataclasses import asdict
+from pathlib import PurePosixPath
 from typing import Annotated, Any
+from urllib.parse import quote
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query, Response
 
 from app.cls.export import ExportService
 from app.cls.settings import ExportSettings
@@ -38,3 +41,39 @@ def export_review_artifacts(
     """Export the package's Review Checklist, Review Record, and Diffs to SVN."""
     service = ExportService(repository, TemplateStore(settings), svn, settings.prefix)
     return {"data": asdict(service.export(review_id))}
+
+
+_CONTENT_TYPES = {
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".diff": "text/plain; charset=utf-8",
+}
+
+
+def _attachment(name: str) -> str:
+    """``Content-Disposition`` with the plain and the RFC 5987 file name, because the
+    checklist's name has spaces."""
+    plain = name.replace("\\", "\\\\").replace('"', '\\"')
+    return f"attachment; filename=\"{plain}\"; filename*=UTF-8''{quote(name, safe='')}"
+
+
+# ``{name:path}`` so a name holding "/" or ".." still reaches the service's allowlist
+# and gets EXPORT_FILE_NOT_FOUND, not the router's generic NOT_FOUND (design/cls.md).
+@router.get("/{review_id}/export/files/{name:path}")
+def download_export_file(
+    review_id: str,
+    name: str,
+    revision: Annotated[int, Query(gt=0)],
+    repository: Annotated[ReviewPackageRepository, Depends(get_repository)],
+    svn: Annotated[SvnAdapter, Depends(get_svn_adapter)],
+    settings: Annotated[ExportSettings, Depends(get_export_settings)],
+) -> Response:
+    """Step 5: the committed file itself, not the envelope; errors keep the envelope
+    (section 8.2.3)."""
+    service = ExportService(repository, TemplateStore(settings), svn, settings.prefix)
+    content = service.read_file(review_id, name, revision)
+    return Response(
+        content=content,
+        media_type=_CONTENT_TYPES.get(PurePosixPath(name).suffix.lower()),
+        headers={"Content-Disposition": _attachment(name)},
+    )

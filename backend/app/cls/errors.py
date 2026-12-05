@@ -35,6 +35,17 @@ class ExportIncomplete(AppError):
         super().__init__(409, "EXPORT_INCOMPLETE", gap)
 
 
+class ExportFileNotFound(AppError):
+    """Step 5: not one of this package's export files, or not in SVN at that Revision."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            404,
+            "EXPORT_FILE_NOT_FOUND",
+            "That file is not in SVN at this export's Revision.",
+        )
+
+
 class ExportGenerationFailed(AppError):
     """3b: a document could not be generated. Nothing is committed."""
 
