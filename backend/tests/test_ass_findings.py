@@ -5,6 +5,7 @@ the SYN-1 Synthetic Data: one shared file, three alpha files), a fresh copy of t
 sandbox's synthetic Review Checklist template, and a fixed clock (8.2.2, 8.2.10).
 """
 
+import logging
 import shutil
 import subprocess
 import sys
@@ -297,3 +298,395 @@ def test_another_reviews_findings_do_not_count(world: World):
     world.repository.save(other)
     _insert(world, review_id="rev-other")
     assert world.follow_up() is False
+
+
+# The finding API (FindingService and the routes).
+
+
+def _record(world: World, **body: Any) -> Any:
+    body.setdefault("platform", "alpha")
+    body.setdefault("description", "The timer resets twice.")
+    return world.client.post(FINDINGS, json=body)
+
+
+def _patch(world: World, finding_id: str, **body: Any) -> Any:
+    body.setdefault("version", 1)
+    return world.client.patch(f"{FINDINGS}/{finding_id}", json=body)
+
+
+def _respond(world: World, finding_id: str, **body: Any) -> Any:
+    body.setdefault("version", 1)
+    return world.client.put(f"{FINDINGS}/{finding_id}/author-response", json=body)
+
+
+def _listed(world: World, platform: str | None = None) -> list[dict[str, Any]]:
+    params = {"platform": platform} if platform else None
+    return list(_data(world.client.get(FINDINGS, params=params))["findings"])
+
+
+# Main success scenario, steps 1-5.
+
+
+def test_main_flow_records_a_finding_and_the_review_needs_follow_up(world: World):
+    assert world.follow_up() is False
+    item = world.items[0]
+    created = _data(
+        _record(
+            world,
+            description="  The timer resets twice.  ",
+            checklist_item=item,
+            file_path=ALPHA_FILE,
+            line=" 40-48 ",
+        ),
+        201,
+    )
+    assert created["finding_id"] == "F-1"
+    assert created["review_id"] == REVIEW_ID
+    assert created["platform"] == "alpha"  # step 4: the selected section
+    assert created["reviewer_identity"] == SYNTHETIC_REVIEWER
+    assert created["description"] == "The timer resets twice."
+    assert (created["checklist_item"], created["file_path"], created["line"]) == (
+        item,
+        ALPHA_FILE,
+        "40-48",
+    )
+    assert created["resolution_status"] == "open"
+    assert created["author_position"] is None
+    assert created["version"] == 1
+    assert created["created_at_utc"] == "2026-12-05T03:00:00Z"
+
+    [event] = world.events()
+    assert event.action == "finding recorded"
+    assert event.actor_identity == SYNTHETIC_REVIEWER
+    assert event.result == "F-1: open"
+    assert event.occurred_at_utc == NOW
+
+    assert _listed(world) == [created]
+    assert world.follow_up() is True  # step 5
+
+
+def test_findings_list_by_id_and_filter_by_section(world: World):
+    _data(_record(world), 201)
+    _data(_record(world, platform="shared", file_path=SHARED_FILE), 201)
+    _data(_record(world, file_path=ALPHA_FILE), 201)
+    assert [f["finding_id"] for f in _listed(world)] == ["F-1", "F-2", "F-3"]
+    assert [f["finding_id"] for f in _listed(world, "alpha")] == ["F-1", "F-3"]
+    assert [f["finding_id"] for f in _listed(world, "shared")] == ["F-2"]
+    _error(
+        world.client.get(FINDINGS, params={"platform": "beta"}),
+        404,
+        "REVIEW_SECTION_NOT_FOUND",
+    )
+    _error(
+        world.client.get(FINDINGS, params={"platform": "gamma"}),
+        404,
+        "REVIEW_SECTION_NOT_FOUND",
+    )
+
+
+# 2a: no exact file or line.
+
+
+def test_a_general_finding_saves_but_a_line_needs_its_file(world: World):
+    general = _data(_record(world), 201)
+    assert (general["checklist_item"], general["file_path"], general["line"]) == (
+        None,
+        None,
+        None,
+    )
+    error = _error(_record(world, line="42"), 422, "FINDING_INVALID")
+    assert "line needs the file" in error["message"]
+    assert len(_listed(world)) == 1
+
+
+# 3a: a possible duplicate.
+
+
+def test_a_duplicate_is_refused_then_merged_or_kept_separate(world: World):
+    item = world.items[1]
+    _data(_record(world, file_path=ALPHA_FILE, checklist_item=item), 201)
+
+    # 3a1: same section, file, and item (named ignoring case); nothing saved.
+    error = _error(
+        _record(world, file_path=ALPHA_FILE, checklist_item=item.upper()),
+        409,
+        "FINDING_POSSIBLE_DUPLICATE",
+    )
+    assert "F-1" in error["message"]
+    assert len(_listed(world)) == 1
+    assert len(world.events()) == 1
+
+    # 3a2, merge: the Reviewer edits the existing finding.
+    merged = _data(_patch(world, "F-1", description="Resets twice; also leaks."))
+    assert merged["description"] == "Resets twice; also leaks."
+    assert merged["version"] == 2
+    assert merged["checklist_item"] == item  # unsent fields are kept
+
+    # 3a2, keep separate: POST again with confirm_new.
+    second = _data(
+        _record(world, file_path=ALPHA_FILE, checklist_item=item, confirm_new=True),
+        201,
+    )
+    assert second["finding_id"] == "F-2"
+    assert [e.result for e in world.events()] == ["F-1: open", "F-1: open", "F-2: open"]
+    assert [e.action for e in world.events()] == [
+        "finding recorded",
+        "finding edited",
+        "finding recorded",
+    ]
+
+
+def test_a_general_finding_matches_another_general_one(world: World):
+    _data(_record(world), 201)
+    one = _error(_record(world), 409, "FINDING_POSSIBLE_DUPLICATE")
+    assert one["message"].startswith("F-1 is open in the alpha section")
+    # A different file, item, or section is not a match.
+    _data(_record(world, file_path=ALPHA_FILE), 201)
+    _data(_record(world, checklist_item=world.items[0]), 201)
+    _data(_record(world, platform="shared"), 201)
+    # Every open match is named.
+    _data(_record(world, confirm_new=True), 201)
+    two = _error(_record(world), 409, "FINDING_POSSIBLE_DUPLICATE")
+    assert two["message"].startswith("F-1, F-5 are open in the alpha section")
+
+
+def test_a_finding_the_author_answered_is_not_a_duplicate(world: World):
+    _data(_record(world, file_path=ALPHA_FILE), 201)
+    world.as_caller(AUTHOR)
+    _data(_respond(world, "F-1", position="concur", text="Will fix."))
+    world.as_caller(SYNTHETIC_REVIEWER)
+    assert _data(_record(world, file_path=ALPHA_FILE), 201)["finding_id"] == "F-2"
+
+
+def test_an_edit_can_clear_a_reference_but_not_leave_a_line_without_a_file(
+    world: World,
+):
+    _data(_record(world, file_path=ALPHA_FILE, line="42"), 201)
+    error = _error(_patch(world, "F-1", file_path=None), 422, "FINDING_INVALID")
+    assert "line needs the file" in error["message"]
+    cleared = _data(_patch(world, "F-1", file_path=None, line=None))
+    assert (cleared["file_path"], cleared["line"]) == (None, None)
+    _error(_patch(world, "F-1", description="  ", version=2), 422, "FINDING_INVALID")
+    _error(_patch(world, "F-1", description=None, version=2), 422, "FINDING_INVALID")
+
+
+# 5a: the Author concurs or disputes.
+
+
+@pytest.mark.parametrize(
+    ("position", "status", "follow_up"),
+    [("concur", "concurred", False), ("dispute", "disputed", True)],
+)
+def test_the_author_response_sets_the_disposition_and_the_finding_stays(
+    world: World, position: str, status: str, follow_up: bool
+):
+    _data(_record(world, file_path=ALPHA_FILE), 201)
+    world.as_caller(AUTHOR)
+    answered = _data(_respond(world, "F-1", position=position, text=" My reply. "))
+    assert answered["resolution_status"] == status
+    assert answered["author_position"] == position
+    assert answered["author_response_text"] == "My reply."
+    assert answered["version"] == 2
+
+    # 5a1: still listed, with its disposition.
+    [listed] = _listed(world)
+    assert listed == answered
+    # 5a2: a disputed finding keeps the review open for follow-up.
+    assert world.follow_up() is follow_up
+    [_, event] = world.events()
+    assert event.action == "author response recorded"
+    assert event.actor_identity == AUTHOR
+    assert event.result == f"F-1: {status}"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"text": "No position."},
+        {"position": "agree", "text": "Unknown position."},
+        {"position": "dispute", "text": "   "},
+        {"position": "dispute"},
+    ],
+)
+def test_an_author_response_needs_a_position_and_text(
+    world: World, body: dict[str, Any]
+):
+    _data(_record(world), 201)
+    world.as_caller(AUTHOR)
+    _error(_respond(world, "F-1", **body), 422, "FINDING_INVALID")
+    assert _listed(world)[0]["resolution_status"] == "open"
+
+
+def test_a_stale_version_is_refused_and_changes_nothing(world: World):
+    _data(_record(world), 201)
+    _data(_patch(world, "F-1", description="Edited once."))
+    _error(_patch(world, "F-1", description="Lost edit."), 409, "FINDING_STALE")
+    world.as_caller(AUTHOR)
+    _error(
+        _respond(world, "F-1", position="dispute", text="Late.", version=1),
+        409,
+        "FINDING_STALE",
+    )
+    [finding] = _listed(world)
+    assert (finding["description"], finding["version"]) == ("Edited once.", 2)
+    assert finding["resolution_status"] == "open"
+    assert len(world.events()) == 2
+
+
+# Findings outside "Notified", or after the Author has responded.
+
+
+def test_findings_need_a_notified_package_and_reads_still_work(world: World):
+    _data(_record(world), 201)
+    world.store(status=ReviewPackageStatus.MATERIALS_ASSEMBLED)
+    error = _error(_record(world), 409, "REVIEW_NOT_OPEN_FOR_ASSESSMENT")
+    assert "Materials assembled" in error["message"]
+    _error(_patch(world, "F-1", description="x"), 409, "REVIEW_NOT_OPEN_FOR_ASSESSMENT")
+    _error(
+        _respond(world, "F-1", position="concur", text="x"),
+        409,
+        "REVIEW_NOT_OPEN_FOR_ASSESSMENT",
+    )
+    assert [f["version"] for f in _listed(world)] == [1]
+    assert len(world.events()) == 1
+
+
+def test_the_package_status_is_checked_before_the_section(world: World):
+    world.store(status=ReviewPackageStatus.MATERIALS_ASSEMBLED)
+    _error(_record(world, platform="beta"), 409, "REVIEW_NOT_OPEN_FOR_ASSESSMENT")
+    _error(_record(world, platform="gamma"), 404, "REVIEW_SECTION_NOT_FOUND")
+
+
+def test_an_answered_finding_cannot_be_edited_but_the_author_may_change_position(
+    world: World,
+):
+    _data(_record(world), 201)
+    world.as_caller(AUTHOR)
+    _data(_respond(world, "F-1", position="concur", text="Will fix."))
+    world.as_caller(SYNTHETIC_REVIEWER)
+    _error(_patch(world, "F-1", description="x", version=2), 409, "FINDING_NOT_OPEN")
+    world.as_caller(AUTHOR)
+    changed = _data(
+        _respond(world, "F-1", position="dispute", text="On reflection, no.", version=2)
+    )
+    assert changed["resolution_status"] == "disputed"
+    assert world.follow_up() is True
+
+
+def test_a_package_leaving_notified_during_a_record_stores_nothing(
+    world: World, monkeypatch: pytest.MonkeyPatch
+):
+    """PRE-1 passes on the read; the status changes before the write (8.2.8)."""
+    create = world.repository.create_comment
+
+    def status_changes_first(*args: Any, **kwargs: Any) -> Any:
+        world.store(status=ReviewPackageStatus.MATERIALS_ASSEMBLED)
+        return create(*args, **kwargs)
+
+    monkeypatch.setattr(world.repository, "create_comment", status_changes_first)
+    _error(_record(world), 409, "REVIEW_NOT_OPEN_FOR_ASSESSMENT")
+    assert world.repository.comments(REVIEW_ID) == []
+    assert world.events() == []
+
+
+# Invalid findings and unknown ids.
+
+
+@pytest.mark.parametrize(
+    ("body", "problem"),
+    [
+        ({"description": "   "}, "needs a description"),
+        ({"description": None}, "needs a description"),
+        ({"file_path": SHARED_FILE}, "not in the alpha section"),
+        ({"checklist_item": "Not a real item"}, "not a Checklist Item"),
+    ],
+)
+def test_an_invalid_finding_is_refused_and_nothing_is_saved(
+    world: World, body: dict[str, Any], problem: str
+):
+    error = _error(_record(world, **body), 422, "FINDING_INVALID")
+    assert problem in error["message"]
+    assert _listed(world) == []
+    assert world.events() == []
+
+
+def test_a_checklist_item_is_stored_as_the_template_spells_it(world: World):
+    created = _data(_record(world, checklist_item=f"  {world.items[2].lower()} "), 201)
+    assert created["checklist_item"] == world.items[2]
+
+
+def test_an_unknown_finding_section_or_package_is_not_found(world: World):
+    _error(_patch(world, "F-9", description="x"), 404, "FINDING_NOT_FOUND")
+    _error(
+        _respond(world, "F-9", position="concur", text="x"), 404, "FINDING_NOT_FOUND"
+    )
+    _error(_record(world, platform="beta"), 404, "REVIEW_SECTION_NOT_FOUND")
+    _error(_record(world, platform="gamma"), 404, "REVIEW_SECTION_NOT_FOUND")
+    unknown = "/api/v1/review-packages/rev-unknown/findings"
+    for response in (
+        world.client.get(unknown),
+        world.client.post(unknown, json={"platform": "alpha", "description": "x"}),
+        world.client.patch(f"{unknown}/F-1", json={"version": 1}),
+        world.client.put(
+            f"{unknown}/F-1/author-response",
+            json={"position": "concur", "text": "x", "version": 1},
+        ),
+    ):
+        _error(response, 404, "REVIEW_PACKAGE_NOT_FOUND")
+
+
+def test_a_checklist_item_needs_the_template_and_a_general_finding_does_not(
+    world: World,
+):
+    app.dependency_overrides[get_export_settings] = lambda: ExportSettings()
+    _error(
+        _record(world, checklist_item=world.items[0]),
+        503,
+        "REVIEW_TEMPLATE_UNAVAILABLE",
+    )
+    _data(_record(world, file_path=ALPHA_FILE), 201)
+    # An edit that leaves the item alone needs no template either.
+    _data(_patch(world, "F-1", description="Reworded."))
+
+
+# Audit content (8.2.9) and logs (8.2.7).
+
+
+def test_every_change_inserts_one_event_without_any_entered_text(
+    world: World, caplog: pytest.LogCaptureFixture
+):
+    with caplog.at_level(logging.INFO):
+        _data(
+            _record(world, description="SECRET-DESCRIPTION", file_path=ALPHA_FILE),
+            201,
+        )
+        _data(_patch(world, "F-1", description="SECRET-EDIT", line="SECRET-LINE"))
+        world.as_caller(AUTHOR)
+        _data(
+            _respond(
+                world, "F-1", position="dispute", text="SECRET-RESPONSE", version=2
+            )
+        )
+        world.as_caller(SYNTHETIC_REVIEWER)
+        _error(
+            _record(world, description="SECRET-REFUSED", line="9"),
+            422,
+            "FINDING_INVALID",
+        )
+
+    events = world.events()
+    assert [e.result for e in events] == ["F-1: open", "F-1: open", "F-1: disputed"]
+    assert [e.actor_identity for e in events] == [
+        SYNTHETIC_REVIEWER,
+        SYNTHETIC_REVIEWER,
+        AUTHOR,
+    ]
+    assert len({e.event_id for e in events}) == 3
+    for event in events:
+        assert event.event_id.startswith("evt-")
+        assert event.review_id == REVIEW_ID
+        assert event.occurred_at_utc.utcoffset().total_seconds() == 0  # type: ignore[union-attr]
+        assert "SECRET" not in event.model_dump_json()
+        assert ALPHA_FILE not in event.model_dump_json()
+    assert "SECRET" not in caplog.text
+    assert "finding_id='F-1'" in caplog.text
