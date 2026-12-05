@@ -5,10 +5,10 @@
 **Area:** `UC-ASS`
 
 > **Realizes:** [`UC-ASS-assess-review-section`](../requirements/use-cases.md#uc-ass-assess-review-section-assess-a-review-section) (main success scenario; extensions 3a, 4a, 5a); [`UC-ASS-record-findings`](../requirements/use-cases.md#uc-ass-record-findings-record-review-findings) (main success scenario; extensions 2a, 3a, 5a); and the section-assessment and finding parts of `FR-AUDIT-action-log`. Neither use case cites an `FR-*` of its own; `FR-AUDIT-action-log` is the one that names section assessment.
-> **Depends on:** `BR-reviewer-assessment-based-on-checklist`, `BR-ai-human-override`, `BR-diff-checklist-match` ([business rules](../requirements/business-rules.md)); `SEC-authenticated-access`, `SEC-role-based-review-access`, `CO-export-format-preserved`, `FR-AUDIT-action-log` ([specification](../requirements/software-requirements-specification.md)); [architecture-of-record](architectural-design.md) sections 5.2, 8.1, and 8.2.1–8.2.10; the stored Review Package of [design/rev.md](rev.md); the Review Checklist template setting of [design/cls.md](cls.md); the "Notified" status that `UC-NOT-notify-reviewers` adds (not yet designed)
+> **Depends on:** `BR-reviewer-assessment-based-on-checklist`, `BR-ai-human-override`, `BR-diff-checklist-match` ([business rules](../requirements/business-rules.md)); `SEC-authenticated-access`, `SEC-role-based-review-access`, `CO-export-format-preserved`, `FR-AUDIT-action-log` ([specification](../requirements/software-requirements-specification.md)); [architecture-of-record](architectural-design.md) sections 5.2, 8.1, and 8.2.1–8.2.10; the stored Review Package of [design/rev.md](rev.md); the Review Checklist template setting of [design/cls.md](cls.md); the "Notified" status of `UC-NOT-notify-reviewers`, whose value this area adds ahead of that use case (see Key decisions)
 > **See:** [use cases](../requirements/use-cases.md), [specification](../requirements/software-requirements-specification.md), [architecture-of-record](architectural-design.md), [glossary](../requirements/project-glossary.md), [open issues](../requirements/OPEN-ISSUES.md)
 > **Designed against:** `cd0d52f` (`main`, merged PR #65). The checklist template is read through `TemplateStore` (`app/cls/templates.py`), which exists only in open [PR #70](https://github.com/olehzu/RevView-OMNI/pull/70).
-> **Build order:** PR #70 → PR #71 → the `UC-NOT-notify-reviewers` design and code (the "Notified" status) → `SEC-authenticated-access` for real roles → this design. Release: `Spring` ([traceability](../traceability.md)).
+> **Build order:** PR #70 (merged) → PR #71 → `SEC-authenticated-access` for real roles → this design. `UC-NOT-notify-reviewers` is not needed first: this build adds the "Notified" value and seeds a package in it. Release: `Spring` ([traceability](../traceability.md)).
 
 ---
 
@@ -112,7 +112,8 @@ Backend, under `backend/`:
 - `app/ass/models.py` (new): `SectionAssessment`, `FileAssessment`, `ComplianceAnswer` (`Y`, `N`, `N/A`), `SectionResult` (`pass`, `fail`, `needs follow-up`, `deferred`), `ReviewComment`, `ResolutionStatus` (`open`, `concurred`, `disputed`), `AuthorPosition` (`concur`, `dispute`), and the response models.
 - `app/ass/identity.py` (new): the server-configured synthetic Reviewer identity, used until the Identity component supplies the authenticated principal.
 - `app/rev/repository.py` (reused, extended): assessment and Review Comment storage beside the packages, with `save_assessment` and `save_comment` inserting the record and its Audit Event under the existing lock and refusing a stale version.
-- `app/rev/models.py` (reused): `ReviewPackage`, `AuditEvent`. The "Notified" status is added by the `UC-NOT-notify-reviewers` build, not here.
+- `app/rev/models.py` (reused, extended): `ReviewPackage`, `AuditEvent`. `ReviewPackageStatus` gains "Notified", spelled as `UC-NOT-notify-reviewers` spells it. Nothing in this area moves a package into it; that transition stays with `UC-NOT-notify-reviewers`.
+- `app/rev/fixtures.py` and `app/rev/router.py` (reused, extended): seed one more Synthetic Data Review Package at startup, already "Notified", with Diffs on two Platforms, a Review Checklist with those two tabs, and a preselected Jenkins Build. It is the only way to reach assessment in the browser until `UC-NOT-notify-reviewers` is built (see Key decisions).
 - `app/rev/clock.py` (reused): the replaceable UTC clock for `updated_at_utc`, `created_at_utc`, and Audit Events.
 - `app/cls/templates.py` (reused from PR #70): `TemplateStore.checklist()`. `ChecklistCriteria` adds no second template setting.
 - `app/errors.py` (reused): the existing envelope; the new codes are raised as application errors through it.
@@ -331,6 +332,8 @@ _[Only the decisions a reader could not recover from the code. **Each one names 
 
 **Each change and its Audit Event are inserted together under the repository lock (section 8.2.9).** Actions: `section assessment saved`, `finding recorded`, `finding edited`, `author response recorded`. `result` names what changed, because `AuditEvent` has no field for it: `<platform>: <state>` for an assessment (for example `alpha: pass`, `alpha: in progress`) and `<finding id>: <status>` for a finding (for example `F-2: open`). Each `event_id` is `evt-` plus a new UUID, so a review can have many events. No comment text, answer, or file content goes into the event.
 
+**A seeded "Notified" package stands in for `UC-NOT-notify-reviewers` until it is built.** Assessment needs only the status value, not anything notification does. Rejected: a "Start review" action that sets "Notified" without notifying anyone, which contradicts that use case's POST-1 and its 4a1 "not yet notified" flag. Rejected: allowing assessment from "Materials assembled", which contradicts PRE-2 of `UC-ASS-assess-review-section`. Cost: a package created in the app cannot reach assessment until `UC-NOT-notify-reviewers` is built, which also needs `UC-REV-validate-package`.
+
 **Severity is not built.** The use case says severity "must be defined by policy", and no policy exists.
 
 **Implementation rules** (to keep from guessing):
@@ -457,7 +460,8 @@ _[One row per flow: the main success scenario and **every** extension this docum
 | Audit content (8.2.9) | integration | Every save inserts exactly one event with actor, action, review id, a `result` naming the Platform or finding id, a unique `event_id`, and UTC time, and no comment, description, or answer text |
 | `SEC-role-based-review-access` | integration, when `SEC-authenticated-access` lands | A non-participant gets `403` on every route; the Author gets `403` on the assessment PUT and finding POST/PATCH; a Reviewer gets `403` on the author-response PUT and on another Reviewer's finding |
 | Page: helpers and messages | unit (Vitest) | The gap helper lists unanswered file × item pairs; the progress label reads `answered/total` and the state; `messageFor` gives each Error messages row, with the server's message where shown |
-| Page: assess and record | manual, end to end | With a seeded "Notified" Synthetic Data package: assess a section to `pass`, save another partly and as `deferred`, record a finding, hit the duplicate prompt, and concur or dispute as the Author. Recorded in the pull request under How it was verified |
+| Seeded "Notified" package | integration | At startup the repository holds the seeded package with status "Notified"; the section list returns one unassessed section per checklist tab, and an assessment save succeeds |
+| Page: assess and record | manual, end to end | With the seeded "Notified" Synthetic Data package: assess a section to `pass`, save another partly and as `deferred`, record a finding, hit the duplicate prompt, and concur or dispute as the Author. Recorded in the pull request under How it was verified |
 
 ## Changes to the architecture-of-record
 
@@ -469,7 +473,7 @@ Section 5.2: the `ASS` row's Depends on adds Export, because Review Assessment r
 
 _[What this design could not settle and who can, and what could go wrong that you are accepting.]_
 
-- **Long build order.** PR #70 (for `TemplateStore`) → PR #71 → the `UC-NOT-notify-reviewers` design and code (the "Notified" status) → `SEC-authenticated-access` → this area. Until NOT exists, only tests can seed a "Notified" package; the demo cannot reach assessment.
+- **Build order.** PR #70 (merged, for `TemplateStore`) → PR #71 → `SEC-authenticated-access` → this area. Until `UC-NOT-notify-reviewers` is built, only the seeded package and test packages are "Notified"; a package created in the app cannot be assessed.
 - **Assessment shares export's template setting.** If `REVVIEW_CHECKLIST_TEMPLATE` is not configured, assessment fails with `503 REVIEW_TEMPLATE_UNAVAILABLE` as export does. Review Preparation's own template check exists only in rev.md; the code has none.
 - **How export fills the Reviewer columns is undecided.** Reviewer Comments could come from both the per-file comment and the findings; the Author Response column holds one value per file row, but responses are recorded per finding; a file can have several findings, each with its own line; and one Reviewer column cannot hold several Reviewers' assessments. A later `CLS` change to cls.md decides the mapping; v1.0.0 export leaves those columns blank.
 - **Provisional client answers this design builds on:** `OI-45` (a section is a Platform tab) and `OI-44` (the Checklist Items are the template's, read per tab).
