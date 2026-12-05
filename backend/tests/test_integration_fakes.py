@@ -4,9 +4,13 @@ from datetime import UTC, datetime
 
 import pytest
 
-from app.integration.common import IntegrationUnavailable, contains_ticket_key
+from app.integration.common import (
+    IntegrationRefused,
+    IntegrationUnavailable,
+    contains_ticket_key,
+)
 from app.integration.jenkins import FakeJenkinsAdapter, JenkinsAdapter, JenkinsBuild
-from app.integration.svn import FakeSvnAdapter, SvnChangedFile
+from app.integration.svn import FakeSvnAdapter, SvnChangedFile, check_commit_paths
 
 
 @pytest.mark.parametrize(
@@ -62,6 +66,65 @@ def test_svn_fake_outage_raises_unavailable_naming_svn(method: str):
         call("SYN-1")
 
     assert raised.value.source == "SVN"
+
+
+def test_svn_fake_records_each_commit_with_a_new_revision():
+    svn = FakeSvnAdapter(branches={})
+    files = {"a.xlsx": b"x", "b.diff": b"y"}
+
+    first = svn.commit_files("reviews/SYN-1", files, "Export review rev-1 for SYN-1")
+    second = svn.commit_files("reviews/SYN-1", files, "again")
+
+    assert int(second) == int(first) + 1
+    assert [c.revision for c in svn.commits] == [first, second]
+    assert svn.commits[0].folder == "reviews/SYN-1"
+    assert list(svn.commits[0].files) == ["a.xlsx", "b.diff"]
+
+
+def test_svn_fake_refusal_raises_refused_and_commits_nothing():
+    svn = FakeSvnAdapter(branches={}, refuse_on={"commit_files"})
+
+    with pytest.raises(IntegrationRefused) as raised:
+        svn.commit_files("reviews/SYN-1", {"a.diff": b""}, "m")
+
+    assert raised.value.source == "SVN"
+    assert svn.commits == []
+
+
+def test_svn_fake_outage_on_commit_commits_nothing():
+    svn = FakeSvnAdapter(branches={}, fail_on={"commit_files"})
+
+    with pytest.raises(IntegrationUnavailable):
+        svn.commit_files("reviews/SYN-1", {"a.diff": b""}, "m")
+
+    assert svn.commits == []
+
+
+def test_svn_fake_repository_link_uses_its_link_base():
+    svn = FakeSvnAdapter(branches={}, link_base="https://svn.example.invalid/repo")
+
+    assert (
+        svn.repository_link("reviews/SYN 1")
+        == "https://svn.example.invalid/repo/reviews/SYN%201"
+    )
+
+
+@pytest.mark.parametrize(
+    ("folder", "name"),
+    [
+        ("reviews/../trunk", "a.diff"),
+        ("reviews/SYN-1@5", "a.diff"),
+        ("reviews//SYN-1", "a.diff"),
+        ("reviews/SYN-1", "sub/a.diff"),
+        ("reviews/SYN-1", "..\\a.diff"),
+        ("reviews/SYN-1", "a\n.diff"),
+    ],
+)
+def test_check_commit_paths_refuses_anything_that_leaves_the_folder(
+    folder: str, name: str
+):
+    with pytest.raises(ValueError):
+        check_commit_paths(folder, [name])
 
 
 def _build(number: int, name: str, branch: str, description: str = "") -> JenkinsBuild:

@@ -6,11 +6,12 @@ Skipped where Subversion is not installed, so CI and teammates are unaffected.
 import shutil
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pytest
 
-from app.integration.common import IntegrationUnavailable
+from app.integration.common import IntegrationRefused, IntegrationUnavailable
 from app.integration.svn_cli import (
     CliSvnAdapter,
     SvnSettings,
@@ -61,6 +62,71 @@ def test_lists_the_changed_files_with_revisions_and_diffs(adapter: CliSvnAdapter
     assert "-SYNTHETIC_TIMEOUT = 10" in timer.diff
     assert "+SYNTHETIC_TIMEOUT = 20" in timer.diff
     assert timer.repository_link.endswith(f"?p={timer.revision}")
+
+
+def _svn(*args: str) -> str:
+    return subprocess.run(
+        ["svn", *args, "--non-interactive"],
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    ).stdout
+
+
+def test_commit_puts_every_file_in_one_new_folder_in_one_revision(
+    adapter: CliSvnAdapter,
+):
+    """SI-svn-write: reviews/ and reviews/<ticket>/ are created; one Revision."""
+    files = {"TKT-1001 Review Checklist.xlsx": b"x1", "TKT-1001-alpha-code.diff": b"d1"}
+
+    revision = adapter.commit_files("reviews/TKT-1001", files, "Export review r for t")
+
+    listing = ET.fromstring(
+        _svn("list", "--xml", adapter.repository_link("reviews/TKT-1001"))
+    )
+    entries = {
+        entry.findtext("name"): entry.find("commit").get("revision")  # type: ignore[union-attr]
+        for entry in listing.iter("entry")
+    }
+    assert entries == {name: revision for name in files}
+    checklist = adapter.repository_link(
+        "reviews/TKT-1001/TKT-1001 Review Checklist.xlsx"
+    )
+    assert _svn("cat", checklist) == "x1"
+
+
+def test_a_repeat_commit_replaces_the_files_in_the_next_revision(
+    adapter: CliSvnAdapter,
+):
+    """OI-64: the same names are replaced, not refused."""
+    folder = "reviews/TKT-1002"
+    first = adapter.commit_files(folder, {"a.diff": b"one"}, "first")
+
+    second = adapter.commit_files(folder, {"a.diff": b"two"}, "second")
+
+    assert int(second) == int(first) + 1
+    assert _svn("cat", adapter.repository_link(f"{folder}/a.diff")) == "two"
+
+
+def test_a_locked_file_is_refused_and_nothing_is_committed(adapter: CliSvnAdapter):
+    folder = "reviews/TKT-1004"
+    before = adapter.commit_files(folder, {"a.diff": b"one"}, "first")
+    _svn("lock", "-m", "held", adapter.repository_link(f"{folder}/a.diff"))
+
+    with pytest.raises(IntegrationRefused):
+        adapter.commit_files(folder, {"a.diff": b"two", "b.diff": b"new"}, "second")
+
+    assert _svn("cat", adapter.repository_link(f"{folder}/a.diff")) == "one"
+    assert (
+        _svn(
+            "info",
+            "--show-item",
+            "last-changed-revision",
+            adapter.repository_link(folder),
+        ).strip()
+        == before
+    )
 
 
 def test_an_unreachable_repository_is_unavailable():
