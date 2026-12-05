@@ -52,6 +52,7 @@ _Rules:_
 |---|---|---|---|
 | 2026-09-12 | 0.1 | Initial terms from the client brief and first client meeting | Ethan Nguyen |
 | 2026-11-16 | 0.2 | Apply the 2026-11-06 package organization (issue #45); preserve remaining client questions | Ralph Castilleja |
+| 2026-12-05 | 0.3 | Record Finding as a synonym of Review Comment ([design/ass.md](../design/ass.md)) | Oleh Zubariev |
 
 ---
 
@@ -196,6 +197,8 @@ The process that completes a Formal Review by consolidating results, updating th
 ### Review Comment
 
 Feedback recorded by a Reviewer about a change, Checklist Item, or other Review Artifact. It should retain enough context to identify the applicable Changed File, line or code location, checklist criterion, and Jira Ticket.
+
+**Synonym:** Finding, the word the assessment use cases use (`UC-ASS-record-findings`).
 
 ### Review Creation
 
