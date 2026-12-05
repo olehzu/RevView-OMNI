@@ -16,8 +16,8 @@ class IntegrationUnavailable(Exception):
 
 
 class IntegrationRefused(Exception):
-    """An external system answered but refused a write (authorization, a lock, an
-    out-of-date path). ``source`` names it, for example "SVN".
+    """An external system answered but refused a write (authorization or a lock).
+    ``source`` names it, for example "SVN".
 
     Kept apart from ``IntegrationUnavailable`` so the caller is told to fix access,
     not to retry (design/cls.md, extension 4a1).
