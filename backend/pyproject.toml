@@ -12,6 +12,9 @@ requires-python = ">=3.13"
 dependencies = [
     "fastapi==0.162.0",
     "uvicorn==0.54.0",
+    # Review Checklist (Excel) and Review Record (Word) export (design/cls.md).
+    "openpyxl==3.1.5",
+    "python-docx==1.2.0",
 ]
 
 [project.optional-dependencies]

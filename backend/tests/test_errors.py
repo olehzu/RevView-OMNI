@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.errors import AppError, register_error_handlers
-from app.integration.common import IntegrationUnavailable
+from app.integration.common import IntegrationRefused, IntegrationUnavailable
 
 
 def _app() -> FastAPI:
@@ -18,6 +18,10 @@ def _app() -> FastAPI:
     @app.get("/svn-down")
     def svn_down() -> None:
         raise IntegrationUnavailable("SVN")
+
+    @app.get("/svn-refused")
+    def svn_refused() -> None:
+        raise IntegrationRefused("SVN")
 
     @app.get("/jenkins-down")
     def jenkins_down() -> None:
@@ -52,6 +56,16 @@ def test_svn_unavailable_is_503_naming_svn():
     assert response.status_code == 503
     error = response.json()["error"]
     assert error["code"] == "SVN_UNAVAILABLE"
+    assert error["source"] == "SVN"
+
+
+def test_svn_refused_is_502_commit_failed_naming_svn():
+    """design/cls.md 4a1: a refusal is not reported as unavailable."""
+    response = client.get("/svn-refused")
+
+    assert response.status_code == 502
+    error = response.json()["error"]
+    assert error["code"] == "SVN_COMMIT_FAILED"
     assert error["source"] == "SVN"
 
 

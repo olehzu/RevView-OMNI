@@ -108,7 +108,7 @@ Backend, under `backend/`:
 - `app/integration/common.py` (reused, extended): `IntegrationRefused(source)`, raised when the system answered but refused the write (authorization, lock, out of date). `IntegrationUnavailable` keeps meaning "did not answer".
 - `app/errors.py` (reused, extended): `IntegrationRefused` becomes `502 <SOURCE>_COMMIT_FAILED` with `source` set, next to the existing `IntegrationUnavailable` handler.
 - `app/rev/models.py` and `app/rev/repository.py` (reused, read only).
-- Tests: `tests/test_cls_export.py` (new); `tests/test_svn_cli_sandbox.py` (extended for the commit).
+- Tests: `tests/test_cls_export.py` (new); `tests/test_svn_cli_commit.py` (new; the CLI commit's outcome with `svnmucc` replaced, so it runs where Subversion is not installed); `tests/test_svn_cli_sandbox.py` (extended for the commit).
 
 Sandbox, under `sandbox/`:
 
@@ -287,10 +287,10 @@ _[Only the decisions a reader could not recover from the code. **Each one names 
 
 **Implementation rules** (to keep from guessing):
 
-- No file is written to the server's disk; the documents are built in memory and handed to the adapter.
+- The documents are built in memory and handed to the adapter. `svnmucc put` reads each file's content from a file (stdin carries only one stream, already used for the password), so the CLI adapter writes them to a private temporary folder (Python's `tempfile`) for the one `svnmucc` call and removes it afterwards, whether the commit succeeded or not. Nothing else is written to the server's disk. (Changed during the build, decided by Oleh Zubariev on 2026-12-04.)
 - `commit_files` creates `reviews/` and `reviews/<ticket>/` when they are missing (`SI-svn-write`), and nothing outside them.
 - **Confirmed commit only (4a2).** Success is a zero exit status *and* `svnmucc`'s `r<N> committed` line, from which the Revision is read. Anything else, including a zero exit without that line, raises `IntegrationUnavailable("SVN")` and is never reported as success.
-- **Refused versus unavailable (4a1).** `IntegrationRefused` is raised when `svnmucc` exits with an SVN error reporting failed authorization, a lock, or an out-of-date path. Network errors, timeouts, and every other failure are `IntegrationUnavailable`. The sandbox contract test pins the exact error codes it observes, so the list comes from SVN, not from memory. Misclassifying gives the Author the wrong advice but never reports a failure as success.
+- **Refused versus unavailable (4a1).** `IntegrationRefused` is raised when `svnmucc` exits with an SVN error reporting failed authorization, a lock, or an out-of-date path. Network errors, timeouts, and every other failure are `IntegrationUnavailable`. The sandbox contract test pins the exact error codes it observes, so the list comes from SVN, not from memory. Misclassifying gives the Author the wrong advice but never reports a failure as success. The `file://` sandbox can produce only the lock refusal, `E160037`, which the contract test observes. `E170001` (authorization failed, `svn://`) and `E175013` (access forbidden, `https://`) are Subversion's documented codes for a read-only account. They are in the list but not observed yet, and the first export against a write-restricted server should confirm them (`OI-65`). (Changed during the build.)
 - **Sign-in.** The export route has no exemption: whatever sign-in protects the other `/api/v1` routes protects this one. The per-Author check is added when the authenticated identity is compared with the package's Author (`OI-48`); with one account, sign-in alone stands in for it.
 - **Template settings are optional at startup.** Section 8.2.6 stops the Application for a missing *required* setting. These settings are required by export alone, so their absence is reported as 2b at export time, without stopping review preparation.
 - The 2b message names "Review Checklist template" or "Review Record template", never the path. A template file that cannot be opened as Excel or Word is 2b, not 3b.

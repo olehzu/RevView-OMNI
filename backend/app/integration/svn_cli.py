@@ -17,13 +17,21 @@ Credentials are read from the environment only and never logged or committed
 """
 
 import os
+import re
 import subprocess
+import tempfile
 import xml.etree.ElementTree as ET
+from collections.abc import Mapping
 from dataclasses import dataclass
+from pathlib import Path
 from urllib.parse import quote
 
-from app.integration.common import IntegrationUnavailable, contains_ticket_key
-from app.integration.svn import SvnChangedFile
+from app.integration.common import (
+    IntegrationRefused,
+    IntegrationUnavailable,
+    contains_ticket_key,
+)
+from app.integration.svn import SvnChangedFile, check_commit_paths
 
 PLATFORMS = ("shared", "alpha", "beta")
 CATEGORIES = ("code", "tools", "tests")
@@ -31,6 +39,16 @@ DEFAULT_BRANCH_ROOT = "{category}/{platform}/branches"
 
 # svn reports a path that does not exist with one of these codes.
 _NOT_FOUND = ("E160013", "W160013", "E170000", "E200009")
+
+# svnmucc refused the write although SVN answered (design/cls.md, extension 4a1).
+# E160037, a locked file, is observed by the sandbox contract test. E170001
+# (authorization failed, svn://) and E175013 (access forbidden, http(s)://) are
+# Subversion's documented codes for a read-only account; a file:// sandbox cannot
+# produce them, so they are not observed yet.
+_REFUSED = ("E160037", "E170001", "E175013")
+
+# svnmucc's confirmation of a commit, for example "r2041 committed by … at …".
+_COMMITTED = re.compile(r"^r(\d+) committed\b", re.MULTILINE)
 
 
 class _NotFound(Exception):
@@ -170,3 +188,77 @@ class CliSvnAdapter:
                     )
                 )
         return sorted(files, key=lambda f: f.path)
+
+    def repository_link(self, path: str) -> str:
+        """The link to ``path``, as Changed File links are built but with no Revision."""
+        base = self._s.link_base or self._s.url
+        return f"{base}/{quote(path)}"
+
+    def _exists(self, path: str) -> bool:
+        try:
+            self._svn("info", self._url(path))
+        except _NotFound:
+            return False
+        return True
+
+    def commit_files(
+        self, folder: str, files: Mapping[str, bytes], message: str
+    ) -> str:
+        """One ``svnmucc`` commit: create the missing folders, then put every file.
+
+        ``svnmucc put`` reads each file's content from a file, so the files are written
+        to a private temporary folder for the one call and deleted afterwards
+        (design/cls.md, Implementation rules).
+        """
+        check_commit_paths(folder, files)
+        segments = folder.split("/")
+        parents = ["/".join(segments[: i + 1]) for i in range(len(segments))]
+        missing: list[str] = []
+        for parent in parents:
+            if missing or not self._exists(parent):
+                missing.append(parent)  # every folder below a missing one is missing
+
+        with tempfile.TemporaryDirectory(prefix="revview-export-") as scratch:
+            actions: list[str] = []
+            for parent in missing:
+                actions += ["mkdir", parent]
+            for index, (name, content) in enumerate(files.items()):
+                source = Path(scratch) / str(index)
+                source.write_bytes(content)
+                actions += ["put", str(source), f"{folder}/{name}"]
+            output = self._svnmucc("-m", message, *actions)
+
+        confirmed = _COMMITTED.search(output)
+        if confirmed is None:
+            raise IntegrationUnavailable(
+                "SVN"
+            )  # never success without confirmation (4a2)
+        return confirmed.group(1)
+
+    def _svnmucc(self, *args: str) -> str:
+        """Run ``svnmucc`` with paths relative to the repository root; its stdout."""
+        command = ["svnmucc", "-U", self._s.url, *args]
+        command += ["--non-interactive", "--no-auth-cache"]
+        stdin = None
+        if self._s.username:
+            command += ["--username", self._s.username]
+        if self._s.password:
+            command.append("--password-from-stdin")
+            stdin = self._s.password
+        try:
+            done = subprocess.run(
+                command,
+                input=stdin,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                timeout=self._s.timeout_seconds,
+                check=False,  # the return code is checked below
+            )
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise IntegrationUnavailable("SVN") from error
+        if done.returncode != 0:
+            if any(code in done.stderr for code in _REFUSED):
+                raise IntegrationRefused("SVN")
+            raise IntegrationUnavailable("SVN")
+        return done.stdout
