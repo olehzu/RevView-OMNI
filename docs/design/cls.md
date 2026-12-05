@@ -98,6 +98,7 @@ classDiagram
 Backend, under `backend/`:
 
 - `app/cls/export.py` (new): `ExportService`. Checks eligibility (2a), loads the templates (2b), checks the required data (3a), fills both documents and names the Diff files (3), commits them (4), and returns the result (5). Logs one line per export: review id, Jira Ticket key, folder, outcome code, and Revision on success. It never logs file contents, diff text, template paths, or credentials (section 8.2.7).
+- `app/cls/errors.py` (new): the export's error codes, shared by the service, the template store, and the writers (added during the build).
 - `app/cls/checklist.py` (new): `ChecklistWriter`, which fills the Review Checklist per the Field mapping below.
 - `app/cls/record.py` (new): `RecordWriter`, which fills the Review Record per the Field mapping below.
 - `app/cls/templates.py` (new): `TemplateStore`, which opens the two templates from their configured paths for each export. A missing path, missing file, or unreadable file raises the 2b error naming which template.
@@ -105,14 +106,14 @@ Backend, under `backend/`:
 - `app/cls/router.py` (new): the endpoint below; registered in `app/main.py` (reused, extended).
 - `app/integration/svn.py` (reused, extended): `repository_link(path)` on `SvnAdapter`, a pure function with no SVN call that builds a repository link from the adapter's link base, the same way Changed File links are built; it gives B1 and `folder_link` before the commit. And `commit_files(folder, files, message)`, returning the new Revision as a string. Every file is put in `folder` in one commit, creating the folder if missing and replacing existing files. `FakeSvnAdapter` records each commit so tests can inspect it, and can be told to fail or refuse.
 - `app/integration/svn_cli.py` (reused, extended): `CliSvnAdapter.commit_files` runs `svnmucc` once with the adapter's existing settings and credential handling (password on stdin, never on the command line or in logs).
-- `app/integration/common.py` (reused, extended): `IntegrationRefused(source)`, raised when the system answered but refused the write (authorization, lock, out of date). `IntegrationUnavailable` keeps meaning "did not answer".
+- `app/integration/common.py` (reused, extended): `IntegrationRefused(source)`, raised when the system answered but refused the write (authorization or a lock). `IntegrationUnavailable` keeps meaning "did not answer".
 - `app/errors.py` (reused, extended): `IntegrationRefused` becomes `502 <SOURCE>_COMMIT_FAILED` with `source` set, next to the existing `IntegrationUnavailable` handler.
 - `app/rev/models.py` and `app/rev/repository.py` (reused, read only).
-- Tests: `tests/test_cls_export.py` (new); `tests/test_svn_cli_sandbox.py` (extended for the commit).
+- Tests: `tests/test_cls_export.py` (new); `tests/test_svn_cli_commit.py` (new; the CLI commit's outcome with `svnmucc` replaced, so it runs where Subversion is not installed); `tests/test_svn_cli_sandbox.py` (extended for the commit).
 
 Sandbox, under `sandbox/`:
 
-- `templates/create_templates.py` and `templates/README.md` (new): write synthetic look-alike templates to a folder outside the repository and print the two paths to set. They contain only the labels and headings named in the Field mapping. The checklist's check columns are headed `Check 1` to `Check 10`. There are no instruction, definition, or help sheets, and no other text, so no wording from the client's templates can drift in (`CO-public-repository`). Synthetic Data only (`CO-sandbox-development`).
+- `templates/create_templates.py` and `templates/README.md` (new): write synthetic look-alike templates to a folder outside the repository and print the two paths to set. They have the client's structure: the same tabs (a field-and-check overview tab and `Review Data - <Platform>` tabs), the A1–A3 labels, two-row headers merged per column, the `Compliance Check` group over ten named checks in H5:Q6, the Y/N/N/A dropdown on H7:Q500, header formatting, column widths, and frozen panes; and the Review Record's title and its summary, dates, participants, review-materials, and findings sections, holding the three labels the Field mapping looks up. All text is the team's own wording, and every name is a stand-in. Reason: a bare template does not show what the export produces, or whether filling keeps the template's merges, validation, and formatting. Safeguard (`CO-public-repository`): the wording is written by the team and confirmed line by line by Oleh Zubariev, who has seen the client's templates, before the pull request merges; the list to confirm is in that pull request. Synthetic Data only (`CO-sandbox-development`). (Changed after this design merged, during the build: it replaces bare templates with `Check 1` to `Check 10` and no help sheets.)
 
 Frontend, under `frontend/`:
 
@@ -121,7 +122,7 @@ Frontend, under `frontend/`:
 - `src/rev/ReviewPackagePage.tsx` (reused, extended): renders `ExportPanel` below the Assemble controls, passing an `onReload` callback that the panel calls after `REVIEW_PACKAGE_NOT_EXPORTABLE`.
 - Tests: `src/cls/exportArtifacts.test.ts` (new).
 
-**Dependencies,** confirmed by Oleh Zubariev on 2026-12-04 as the charter requires: `openpyxl` (Excel), `python-docx` (Word), and `svnmucc`. `svnmucc` ships with the Subversion command-line client the SVN adapter already needs. `/implement` pins exact versions in `backend/pyproject.toml`. Nothing else is added.
+**Dependencies,** confirmed by Oleh Zubariev on 2026-12-04 as the charter requires: `openpyxl` (Excel), `python-docx` (Word), and `svnmucc`; and `tzdata`, Windows only (`sys_platform == "win32"`), so `ZoneInfo("America/Chicago")` works where the system has no time zone database (confirmed by Oleh Zubariev, added during the build). `svnmucc` ships with the Subversion command-line client the SVN adapter already needs. `/implement` pins exact versions in `backend/pyproject.toml`. Nothing else is added.
 
 ## Sequence
 
@@ -204,7 +205,7 @@ The Caller column describes permissions when `SEC-authenticated-access` lands. U
 }
 ```
 
-- 3a's checks are the use case's: a Jira Ticket key, at least one Diff, and a Changed File in every Diff. The export also refuses a package whose `missing` list is not empty: a Changed File without a Revision (rev.md, 2a1) is never exported with column D blank. Blank Reviewer fields never block (3a4). A "Materials assembled" package passes all of these by construction, because 2a1 keeps a package "In preparation"; the checks stay because the API is the authority (section 8.2.5).
+- 3a's checks are the use case's: a Jira Ticket key, at least one Diff, and a Changed File in every Diff. A valid Jira Ticket key is one safe SVN path segment: not empty, not `.` or `..`, and with no `/`, `\`, `@` (SVN's peg-revision marker), whitespace, or control character, so the commit stays inside `reviews/<ticket>` (`SI-svn-write`; decided by Oleh Zubariev on 2026-12-04, changed during the build). The export also refuses a package with no SVN Branch or no preselected Jenkins Build, which B1 and B3 need (changed during the build). The export also refuses a package whose `missing` list is not empty: a Changed File without a Revision (rev.md, 2a1) is never exported with column D blank. Blank Reviewer fields never block (3a4). A "Materials assembled" package passes all of these by construction, because 2a1 keeps a package "In preparation"; the checks stay because the API is the authority (section 8.2.5).
 - The SVN commit message is `Export review <reviewId> for <ticket>`. It carries no personal data; the commit's SVN author is the Application's SVN account.
 
 ### Error messages
@@ -252,13 +253,19 @@ Provisional until Sumalee confirms the mapping (`OI-41`). Cell positions and gen
 
 **Review Record.** Each field is the table row whose first cell's text equals the field's label below, after trimming spaces and ignoring case. Its value goes in the first cell to the right that is not part of the label cell when cells are merged. A label found zero times or more than once in the document is 2b; nothing is written to a guessed row.
 
-Fill only these three fields; leave every other field, table, and checkbox as the template has it (`OI-41`, `OI-46`; `BR-review-record-fields` lists fields the system does not hold yet):
+Fill only these seven fields, from what the package holds; leave every other field, table, and checkbox as the template has it (`OI-41`, `OI-46`; `BR-review-record-fields` lists fields the system does not hold yet). A field the package holds no value for stays as the template has it, never filled with a substitute; its label must still be there (2b otherwise).
 
 | Field | Value |
 |---|---|
+| Item under review | `<ticket key>: <ticket title> (branch <svn_branch>)`, from the package's stored Jira Ticket context and SVN Branch; blank for a package with no Jira Ticket context (one seeded at startup) |
 | Jira Linked PR/CR Issue | The Jira Ticket key |
+| Date opened | The package's `created_at` as a date (`YYYY-MM-DD`) in Central Time, `America/Chicago` (section 8.2.2), so 03:00 UTC is the day before; blank when the package has no `created_at` (seeded), never the export date |
+| Author (the Participants row; the value goes in its Name column) | The package's `author_identity`; blank when it has none |
 | Checklist Used | The exported checklist's file name |
+| Supporting inputs | The committed Diff file names, then the preselected Jenkins Build as `#<number> <name> (<result>)`, one per line |
 | SVN Link to Completed Review Package | `folder_link`, built with `repository_link("reviews/<ticket>")` before the commit |
+
+Review type and method, the Reviewers, the other dates, expected outputs, findings, and notes stay blank: the system does not hold them. (Changed after this design merged, during the build: it filled only the Jira Linked PR/CR Issue, Checklist Used, and SVN Link fields.)
 
 **Files and names.** Names are deterministic per Jira Ticket, so a repeat export replaces the same files (`OI-64`).
 
@@ -277,7 +284,7 @@ _[Only the decisions a reader could not recover from the code. **Each one names 
 
 **Export reads the stored Review Package and does not re-read SVN or Jenkins.** The documents carry the evidence the participants saw (POST-2), and the commit is the only external call. Rejected: a fresh read at export time, which could put different evidence in the record than was reviewed and adds two more outage paths.
 
-**"SVN did not answer" and "SVN refused" are separate errors (4a1, "as applicable").** `IntegrationRefused` covers an SVN that answered with an authorization, lock, or out-of-date error. Rejected: `SVN_UNAVAILABLE` for both, which would tell the Author to retry when the fix is the account's access.
+**"SVN did not answer" and "SVN refused" are separate errors (4a1, "as applicable").** `IntegrationRefused` covers an SVN that answered with an authorization or lock error. Rejected: `SVN_UNAVAILABLE` for both, which would tell the Author to retry when the fix is the account's access.
 
 **Only "Materials assembled" is exportable (`OI-40`, provisional).** The provisional answer reads "Materials assembled or later". "Pending build validation" is a sibling state, not a later one, and has no preselected Jenkins Build for B3. Rejected: also exporting it with B3 marked as having no build. Later states, such as closure, join the list when they exist.
 
@@ -287,10 +294,10 @@ _[Only the decisions a reader could not recover from the code. **Each one names 
 
 **Implementation rules** (to keep from guessing):
 
-- No file is written to the server's disk; the documents are built in memory and handed to the adapter.
+- The documents are built in memory and handed to the adapter. `svnmucc put` reads each file's content from a file (stdin carries only one stream, already used for the password), so the CLI adapter writes them to a private temporary folder (Python's `tempfile`) for the one `svnmucc` call and removes it afterwards, whether the commit succeeded or not. Nothing else is written to the server's disk. (Changed during the build, decided by Oleh Zubariev on 2026-12-04.)
 - `commit_files` creates `reviews/` and `reviews/<ticket>/` when they are missing (`SI-svn-write`), and nothing outside them.
 - **Confirmed commit only (4a2).** Success is a zero exit status *and* `svnmucc`'s `r<N> committed` line, from which the Revision is read. Anything else, including a zero exit without that line, raises `IntegrationUnavailable("SVN")` and is never reported as success.
-- **Refused versus unavailable (4a1).** `IntegrationRefused` is raised when `svnmucc` exits with an SVN error reporting failed authorization, a lock, or an out-of-date path. Network errors, timeouts, and every other failure are `IntegrationUnavailable`. The sandbox contract test pins the exact error codes it observes, so the list comes from SVN, not from memory. Misclassifying gives the Author the wrong advice but never reports a failure as success.
+- **Refused versus unavailable (4a1).** `IntegrationRefused` is raised when `svnmucc` exits with an SVN error reporting failed authorization or a lock. An out-of-date refusal cannot happen, because `svnmucc put` sends no base revision. Network errors, timeouts, and every other failure are `IntegrationUnavailable`. The sandbox contract test pins the exact error codes it observes, so the list comes from SVN, not from memory. Misclassifying gives the Author the wrong advice but never reports a failure as success. The `file://` sandbox can produce only the lock refusal, `E160037`, which the contract test observes. `E170001` (authorization failed, `svn://`) and `E175013` (access forbidden, `https://`) are Subversion's documented codes for a read-only account. They are in the list but not observed yet, and the first export against a write-restricted server should confirm them (`OI-65`). (Changed during the build.)
 - **Sign-in.** The export route has no exemption: whatever sign-in protects the other `/api/v1` routes protects this one. The per-Author check is added when the authenticated identity is compared with the package's Author (`OI-48`); with one account, sign-in alone stands in for it.
 - **Template settings are optional at startup.** Section 8.2.6 stops the Application for a missing *required* setting. These settings are required by export alone, so their absence is reported as 2b at export time, without stopping review preparation.
 - The 2b message names "Review Checklist template" or "Review Record template", never the path. A template file that cannot be opened as Excel or Word is 2b, not 3b.
@@ -301,7 +308,7 @@ _[Only the decisions a reader could not recover from the code. **Each one names 
 
 _[The **change** this area makes to the data. If nothing changes, say "No change" and give the reason.]_
 
-No change. Export reads the stored Review Package and persists nothing; the SVN commit, with its Revision, is the durable record of the export. When auditing lands (POST-3), the export Audit Event reuses the in-memory `AuditEvent` and replaceable clock that PR #65 adds for review creation; no second audit model is designed here.
+One change: `ReviewPackage` gains `created_at` (UTC, `None` for a package seeded at startup), set by `ReviewCreationService` from its replaceable clock, for the Review Record's Date opened (added during the build; `design/rev.md`'s data model does not show it yet). Otherwise export reads the stored Review Package and persists nothing; the SVN commit, with its Revision, is the durable record of the export. When auditing lands (POST-3), the export Audit Event reuses the in-memory `AuditEvent` and replaceable clock that PR #65 adds for review creation; no second audit model is designed here.
 
 ## Reuse & cross-cutting
 
@@ -325,7 +332,7 @@ _[One row per flow: the main success scenario and **every** extension this docum
 |---|---|---|
 | UC-CLS-export-review-artifacts main, steps 1–5 | integration | A "Materials assembled" Synthetic Data package gives `200` with `folder` `reviews/<ticket>`, `folder_link`, `revision`, and `files` in commit order. The SVN fake received exactly one commit into that folder holding the checklist, the record, and one Diff file per Diff, whose text equals the stored Diff |
 | Step 3, checklist content | unit | Each touched Platform's tab lists its Changed Files from row 7 with name, link, Revision, and last author. B1 and B3 are filled. Column B and F onward are blank. An untouched Platform's tab is present and empty. Each tab's files equal that Platform's Diff files (`BR-diff-checklist-match`) |
-| Step 3, record content | unit | The three fields hold the ticket key, the checklist file name, and the folder link; every other field is unchanged from the template |
+| Step 3, record content | unit | The seven fields hold the item under review, the ticket key, the Central date opened, the author, the checklist file name, the Diff file names and the preselected build, and the folder link; every other field is unchanged from the template. 03:00 UTC gives the previous day's date. A package without `created_at`, Jira Ticket context, or author leaves those fields blank |
 | Step 3, file names | unit | Names follow the Files and names rules with the configured prefix |
 | 2a, status | integration | "In preparation" and "Pending build validation" give `409 REVIEW_PACKAGE_NOT_EXPORTABLE`; the SVN fake received no commit |
 | 2a, authorization | integration, when `SEC-authenticated-access` lands | A non-Author gives `403` and an unauthenticated user `401`; no commit |
@@ -357,7 +364,7 @@ _[What this design could not settle and who can, and what could go wrong that yo
 - **Deployed templates.** The deployed server must run the sandbox template script and set both template paths, or every export there fails with `503 EXPORT_TEMPLATE_UNAVAILABLE`. Ethan's deploy steps need to include this. At handoff, Sumalee points the same settings at her real templates.
 - **Real templates may differ from the disguised copy** in cell positions or tab names (`OI-41`, `OI-44`). The Field mapping table is the part to adjust.
 - **Stale Diffs on a repeat export.** A later package for the same Jira Ticket with fewer Diffs leaves earlier Diff files in the folder, which then no longer matches the checklist. v1.0.0 removes nothing; tracked in `OI-64`.
-- **Provisional client answers this design builds on:** `OI-40` (status), `OI-41` (B1 is the SVN Branch link; three Review Record fields), `OI-48` (Author only), `OI-64` (repeat export replaces), and `OI-66` (checklist file name).
+- **Provisional client answers this design builds on:** `OI-40` (status), `OI-41` (B1 is the SVN Branch link; seven Review Record fields), `OI-48` (Author only), `OI-64` (repeat export replaces), and `OI-66` (checklist file name).
 - **PR #65 overlaps.** It changes `app/rev/models.py`, `app/rev/repository.py`, and `ReviewPackagePage.tsx`. Build after it merges.
 - **Out of scope for v1.0.0:** exporting from any other status, choosing a different build than the preselected one, filling Review Record fields beyond the three above, removing files from the SVN folder, and auditing.
 

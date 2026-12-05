@@ -1,5 +1,6 @@
 import { type SubmitEvent, useEffect, useRef, useState } from "react";
 import type { ApiError } from "../api";
+import ExportPanel from "../cls/ExportPanel";
 import { messageFor } from "../errors";
 import {
   afterAssembleError,
@@ -151,6 +152,7 @@ function ReviewPackagePage({
           pkg={pkg}
           busy={busy}
           onAssemble={() => void assemble()}
+          onReload={() => void loadPackage(pkg.review_id)}
         />
       )}
     </>
@@ -161,10 +163,12 @@ function PackageView({
   pkg,
   busy,
   onAssemble,
+  onReload,
 }: {
   pkg: ReviewPackage;
   busy: boolean;
   onAssemble: () => void;
+  onReload: () => void;
 }) {
   return (
     <section aria-label="Review package">
@@ -210,6 +214,8 @@ function PackageView({
       >
         Assemble
       </button>
+
+      <ExportPanel pkg={pkg} busy={busy} onReload={onReload} />
 
       {pkg.missing.length > 0 && (
         <div className="alert" role="alert">
