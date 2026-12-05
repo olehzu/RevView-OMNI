@@ -11,6 +11,7 @@ import {
   request,
 } from "../api";
 import type { AreaMessages } from "../errors";
+import type { JiraTicket } from "./tickets";
 
 export type ReviewPackageStatus =
   "In preparation" | "Materials assembled" | "Pending build validation";
@@ -65,6 +66,9 @@ export interface ReviewPackage {
   review_id: string;
   status: ReviewPackageStatus;
   jira_ticket_key: string;
+  jira_ticket: JiraTicket | null;
+  selected_platforms: Platform[];
+  author_identity: string | null;
   svn_branch: string | null;
   svn_evidence: Evidence;
   jenkins_evidence: Evidence;
@@ -108,7 +112,7 @@ const STATUSES: readonly unknown[] = [
 const EVIDENCE: readonly unknown[] = ["available", "unavailable", null];
 
 /** The known Platforms and Categories, in display order (step 3). */
-const PLATFORM_ORDER: readonly Platform[] = ["shared", "alpha", "beta"];
+export const PLATFORM_ORDER: readonly Platform[] = ["shared", "alpha", "beta"];
 const CATEGORY_ORDER: readonly Category[] = ["code", "tools", "tests"];
 
 /**
@@ -167,6 +171,21 @@ function isChecklist(v: unknown): boolean {
   );
 }
 
+function isJiraTicketContext(v: unknown): v is JiraTicket {
+  return (
+    isObject(v) &&
+    isString(v.key) &&
+    isString(v.title) &&
+    isString(v.status) &&
+    isString(v.owner) &&
+    isString(v.assignee) &&
+    isString(v.priority) &&
+    isArrayOf(v.platforms, isPlatform) &&
+    isString(v.updated_at) &&
+    isStringOrNull(v.description)
+  );
+}
+
 /**
  * Whether a 2xx `data` is a review package the page can show. A body of another
  * shape is a failure, never shown as success or as a blank page (section 8.2.1).
@@ -177,6 +196,9 @@ export function isReviewPackage(v: unknown): v is ReviewPackage {
     isString(v.review_id) &&
     STATUSES.includes(v.status) &&
     isString(v.jira_ticket_key) &&
+    (v.jira_ticket === null || isJiraTicketContext(v.jira_ticket)) &&
+    isArrayOf(v.selected_platforms, isPlatform) &&
+    isStringOrNull(v.author_identity) &&
     isStringOrNull(v.svn_branch) &&
     EVIDENCE.includes(v.svn_evidence) &&
     EVIDENCE.includes(v.jenkins_evidence) &&
@@ -218,6 +240,20 @@ export function getReviewPackage(
   return reviewPackageResult(request("GET", resource(reviewId), fetchFn));
 }
 
+/** Creates and stores a package from a server-verified Jira Ticket. */
+export function createReviewPackage(
+  ticketKey: string,
+  platforms: readonly Platform[],
+  fetchFn?: Fetch,
+): Promise<ApiResult<ReviewPackage>> {
+  return reviewPackageResult(
+    request("POST", "/review-packages", fetchFn, {
+      project_ticket: ticketKey,
+      platforms,
+    }),
+  );
+}
+
 /** Assembles the review materials (steps 1 to 6). */
 export function assembleMaterials(
   reviewId: string,
@@ -242,9 +278,9 @@ function assemblyIncomplete(serverMessage: string): string {
 export function reviewPackageMessages(reviewId: string): AreaMessages {
   return {
     SVN_UNAVAILABLE: () =>
-      "SVN did not respond, so the Changed Files could not be read. Nothing was assembled and the package is still In preparation. Try Assemble again later.",
+      "SVN did not respond, so the Changed Files could not be read. Nothing was assembled; the created package and Review Record remain In preparation. Try Assemble again later.",
     JENKINS_UNAVAILABLE: () =>
-      "Jenkins did not respond, so the Jenkins Builds could not be read. Nothing was assembled and the package is still In preparation. Try Assemble again later.",
+      "Jenkins did not respond, so the Jenkins Builds could not be read. Nothing was assembled; the created package and Review Record remain In preparation. Try Assemble again later.",
     ASSEMBLY_INCOMPLETE: (error: ApiError) => assemblyIncomplete(error.message),
     REVIEW_PACKAGE_NOT_IN_PREPARATION: () =>
       "Materials can be assembled only while the package is In preparation. This package is already past that.",

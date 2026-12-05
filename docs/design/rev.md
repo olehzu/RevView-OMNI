@@ -29,14 +29,13 @@ _[One paragraph: what this area does, which components of the architecture-of-re
 
 Review Preparation creates a Review Package from an Author-selected Jira Ticket, records the Author and affected Platforms, and then assembles the ticket context and review evidence. It is the `REV` area's Review Preparation component ([use case areas](architectural-design.md#52-use-case-areas-and-components)); Jira, SVN, and Jenkins are reached only through Integration Gateway adapters (section 8.2.4).
 
-**v0.1.0 implementation boundary:** the review-package page and assembly endpoint use a seeded Synthetic Data package, fake SVN/Jenkins adapters, and an in-memory repository. `UC-REV-create-review` replaces that fixture entry point. The PostgreSQL repository required by `CO-database` and a sandbox Jira adapter are part of the creation design. The developer-machine slice uses a server-configured synthetic Author and Synthetic Data. Sign-in and authorization land with `SEC-authenticated-access` after AppliedAvionics IT answers `OI-23`.
+**v1.0.0 local-demo boundary:** the dashboard, Jira detail, in-memory package creation, and existing assembly endpoint use Synthetic Data adapters. New packages and their creation Audit Events are held in the existing in-memory repository; they are lost when the process restarts. No PostgreSQL driver is required for this slice. The developer-machine slice uses a server-configured synthetic Author. Sign-in and authorization land with `SEC-authenticated-access` after AppliedAvionics IT answers `OI-23`.
 
-**Package shape.** The shape follows the 2026-11-06 meeting (`OI-31`, `OI-36`), now reflected in specification section 7.1 and business-rules.md section 2.1 (PR #55). A package has one Review Checklist with Platform tabs, one Review Record, and one Diff per Platform × Code/Tools/Tests Category the change touches, up to nine. The template and treatment of unaffected tabs remain open (`OI-44`); creation must use configured template data and must not claim an unavailable template is ready.
+**Package shape.** The shape follows the 2026-11-06 meeting (`OI-31`, `OI-36`), now reflected in specification section 7.1 and business-rules.md section 2.1 (PR #55). A package has one Review Checklist with Platform tabs, one Review Record, and one Diff per Platform × Code/Tools/Tests Category the change touches, up to nine. The local demo builds checklist tabs from the assembled Changed Files. The configured template and treatment of unaffected tabs remain open (`OI-44`) and are not represented as available configuration in this slice.
 
-**The review package page.** The Author starts on the ticket dashboard, selects a Jira Ticket tile to open its detail panel, and presses **Review** in the panel to open the create form with that ticket selected. The Author checks the retrieved context, chooses Platforms, and presses **Create**. The step references below follow the current use case numbering pending the dashboard update. The page then starts the existing assembly operation and shows the package and any actionable gap or error. It runs in the Web Interface container ([section 5.1](architectural-design.md#51-containers)); the browser never calls Jira directly. The shared frontend shell, API client, and error-envelope handling remain reusable by later use cases. [Sumalee’s prototype in the 2026-11-13 meeting record](https://github.com/olehzu/RevView-OMNI/pull/53)
-**Package shape.** The shape follows the 2026-11-06 meeting (`OI-31`, `OI-36`), now reflected in specification section 7.1 and business-rules.md section 2.1 (issue #45). A package has one Review Checklist with one tab per Platform (shared, alpha, beta), one Review Record, and one Diff per Platform × Code/Tools/Tests Category the change touches, up to nine. Template delivery and treatment of unaffected tabs remain open (`OI-44`); the slice uses placeholder tabs for affected Platforms only.
+**The review flow.** The dashboard is the first screen. The Author selects a Jira Ticket tile to open its detail panel, presses **Review**, checks the ticket details on the create screen, chooses Platforms, and presses **Create**. The Application saves the package and starts the existing assembly operation; the frontend opens the package screen with the new review id. An assembly error leaves that id and creation-time Review Record available to resume. These screens use local state, not a router. The browser never calls Jira directly. [Sumalee’s prototype in the 2026-11-13 meeting record](https://github.com/olehzu/RevView-OMNI/pull/53)
 
-**The review package page.** An Author loads a review package by its review id, presses Assemble, and sees the assembled materials, the gaps flagged by 2a1, and any failure as a message they can act on. It runs in the Web Interface container ([section 5.1](architectural-design.md#51-containers)) and calls only the two endpoints below. Its frontend shell (the layout, the API client, and the error-envelope handling) is **shared code, the trunk**: later use cases reuse it, so it merges before any page built on it. In v0.1.0 the page reaches the API through Vite's development proxy; serving the built pages from the Application (`KD-deployment-shape`) comes later.
+**Local dashboard fixture:** the fake Jira returns seven open Synthetic Data tickets, `TKT-1001` through `TKT-1007`. Tiles show key, title, status, and synthetic Owner; Owner and Status filters are available. Details add assignee, priority, Platforms, last update, and description. Synthetic descriptions are placeholders for Valerie’s ticket prose. A missing description is rejected at Create. These are the provisional demo choices recorded in PR #66, not production Jira rules; `OI-57` and `OI-58` remain open for production scope and fields. `TKT-1001` has the matching fake SVN branch `TKT-1001-timer-fix` and Jenkins build used by PR #67.
 
 ## Components & classes
 
@@ -49,34 +48,28 @@ classDiagram
         <<reused, extended>>
         +listTickets() Response
         +getTicket(ticketKey) Response
-        +getReviewConfiguration() Response
         +createReview(request) Response
         +assemble(reviewId) Response
         +get(reviewId) Response
     }
     class ReviewCreationService {
         <<new>>
-        +create(ticketKey, platforms, author) ReviewPackage
+        +create(ticketKey, platforms) ReviewPackage
     }
     class AssemblyService {
         <<reused, extended>>
         +assemble(reviewId) ReviewPackage
     }
     class ReviewPackageRepository {
-        <<reused, revised, PostgreSQL>>
+        <<reused, revised, in-memory>>
         +get(reviewId) ReviewPackage
-        +create(ReviewPackage, AuditEvent) ReviewPackage
+        +create(ReviewPackage, AuditEvent) bool
         +save(ReviewPackage)
     }
     class JiraAdapter {
         <<new, interface>>
         +list_tickets() List~JiraTicket~
         +get_ticket(ticketKey) JiraTicket
-    }
-    class ReviewConfigurationProvider {
-        <<new>>
-        +get() ReviewConfiguration
-        +getTemplate(templateId) ReviewChecklistTemplate
     }
     class SvnAdapter {
         <<reused, interface>>
@@ -93,10 +86,7 @@ classDiagram
     class AuditEvent { <<new>> }
     ReviewPackageRouter --> AssemblyService
     ReviewPackageRouter --> ReviewCreationService
-    ReviewPackageRouter --> ReviewConfigurationProvider
     ReviewCreationService --> JiraAdapter
-    ReviewCreationService --> ReviewConfigurationProvider
-    AssemblyService --> ReviewConfigurationProvider
     ReviewCreationService --> ReviewPackageRepository
     AssemblyService --> ReviewPackageRepository
     AssemblyService --> SvnAdapter
@@ -108,17 +98,16 @@ classDiagram
 ```
 
 - `backend/app/rev/router.py` (reused, extended): versioned endpoints; request-shape checks remain at the boundary, with authoritative validation in the services.
-- `backend/app/rev/creation.py` (new): `ReviewCreationService`; validates the selected Jira Ticket and Platform choices, creates the package and its single Review Record, and records the creation audit event in the same transaction.
-- `backend/app/rev/configuration.py` (new): reads supported Platforms and configured Review Checklist templates; reports missing configuration explicitly.
-- `backend/app/rev/assembly.py` (reused, extended if needed): assembles from the Jira context saved on the Review Package; it must preserve the Review Record created with the package.
+- `backend/app/rev/creation.py` (new): `ReviewCreationService`; validates the selected Platforms and server-retrieved Jira Ticket description, creates the package and its single Review Record, and inserts the creation Audit Event atomically.
+- `backend/app/rev/assembly.py` (reused, extended): assembles using the saved Jira Ticket key and preserves the Review Record and Jira context created with the package.
 - `backend/app/rev/models.py` (reused, extended): Jira Ticket context snapshot, selected Platforms, Author identity, existing Review Package and evidence models.
-- `backend/app/rev/repository.py` (reused, revised): PostgreSQL persistence behind the existing repository boundary; package, Review Record, and creation Audit Event are committed atomically.
+- `backend/app/rev/repository.py` (reused, revised): in-memory package storage; a lock inserts the package and creation Audit Event together and rejects duplicate review ids.
 - `backend/app/integration/jira.py` (new): `JiraAdapter` and `FakeJiraAdapter`, with read-only ticket listing and retrieval. Use Synthetic Data in tests; no production Jira access.
 - `backend/app/integration/common.py`, `svn.py`, and `jenkins.py` (reused): shared integration failure and existing adapter contracts.
 - Author identity comes from server configuration for the local Synthetic Data slice. When `SEC-authenticated-access` lands, the Application uses the authenticated principal and enforces the endpoint permissions below. The request body carries only ticket and Platform selections.
 - `backend/app/errors.py` and `backend/app/main.py` (reused): use the existing trust-boundary envelope for Jira, validation, authorization, and unexpected failures.
-- `backend/app/audit.py` (new) and the PostgreSQL repository (extended): persist the package-creation Audit Event with the package and Review Record.
-- The adapters and repository are FastAPI dependencies so tests can substitute fakes. A PostgreSQL driver is not named or added until a person confirms the dependency, as required by the team charter.
+- `backend/app/rev/clock.py` (new): replaceable UTC clock for the creation Audit Event.
+- The adapters and repository are FastAPI dependencies so tests can substitute fakes. The v1.0.0 local demo adds no persistence dependency.
 
 ### The review package page (issue #51)
 
@@ -138,11 +127,12 @@ classDiagram
         +messageFor(error, areaMessages) string
     }
     class ReviewPackagePage { <<reused, extended>> }
+    class TicketDashboard { <<new>> }
+    class ReviewCreationPage { <<new>> }
     class ReviewPackageApi {
         <<reused, extended>>
         +listTickets() ApiResult
         +getTicket(ticketKey) ApiResult
-        +getReviewConfiguration() ApiResult
         +createReview(request) ApiResult
         +getReviewPackage(reviewId) ApiResult
         +assembleMaterials(reviewId) ApiResult
@@ -151,7 +141,11 @@ classDiagram
         +initialReviewId(search) string
     }
     App --> AppLayout
+    App --> TicketDashboard
+    App --> ReviewCreationPage
     App --> ReviewPackagePage
+    TicketDashboard --> ReviewPackageApi
+    ReviewCreationPage --> ReviewPackageApi
     ReviewPackagePage --> ReviewPackageApi
     ReviewPackagePage --> ErrorMessages
     ReviewPackageApi --> ApiClient
@@ -162,20 +156,14 @@ All under `frontend/`. **Trunk** marks shared code later use cases reuse.
 - `src/api.ts` (reused, extended, **trunk**): keeps `apiPath`, envelope parsing, and `request`; extend `request` to send an optional JSON body with the required content type for Review Package creation.
 - `src/errors.ts` (reused, **trunk**): shared codes and fallback remain unchanged; area messages stay in `reviewPackage.ts`.
 - `src/AppLayout.tsx` (reused, **trunk**): existing product shell and main region.
-- `src/App.tsx` (reused): continues to render `AppLayout` around `ReviewPackagePage`.
-- `src/rev/reviewPackage.ts` (reused, extended): package types and load/assembly calls plus ticket list/detail, review configuration, and create calls; adds creation and template error messages; retains grouping, evidence, and review-id helpers. Build timestamps display in Central Time (`America/Chicago`).
-- `src/rev/ReviewPackagePage.tsx` (reused, extended): renders the dashboard tiles and the selected ticket’s detail panel, then opens the create form with the same ticket on Review. Package-context edits remain out until `OI-53` is answered. After a successful create it immediately invokes the assembly API and updates the same view with its result; the created review id remains visible if assembly fails, so the Author can resume without creating a duplicate. Existing Load/Assemble behavior remains available for an existing package.
-- `vite.config.ts` and `README.md` (reused): the existing development proxy and "Run the page" instructions need no change.
-- Tests: `src/api.test.ts` (extended for JSON request bodies), `src/rev/reviewPackage.test.ts` (extended for create/configuration calls and error messages); existing `src/errors.test.ts` remains unchanged. No new packages.
-- `src/api.ts` (reused, extended, **trunk**): keeps `apiPath`. Adds `parseEnvelope`, a plain function from an HTTP status and parsed body to either the `data` or the `{code, message, source}` of the section 8.2.3 envelope; a body that is neither becomes the client-side code `API_UNREACHABLE`. Adds `request`, which calls `fetch` (passed in, so tests replace it) and gives `API_UNREACHABLE` when the fetch rejects or the body is not JSON.
-- `src/errors.ts` (new, **trunk**): `messageFor`, the Author's message for an error: the shared codes and the fallback in the table below, plus the messages an area passes in for its own codes.
-- `src/AppLayout.tsx` (new, **trunk**): the product name and a main region. No navigation, since there is one page.
-- `src/App.tsx` (reused, revised): renders `AppLayout` around `ReviewPackagePage`.
-- `src/rev/reviewPackage.ts` (new): types mirroring `backend/app/rev/models.py`; `getReviewPackage` and `assembleMaterials`; the area's error messages; and the plain functions `groupDiffs` (Platform in shared, alpha, beta order, then Category in code, tools, tests order), `evidenceLabel`, and `initialReviewId` (the `review` query parameter, or empty).
-- `src/rev/ReviewPackagePage.tsx` (new): a review id input with Load, prefilled from `?review=` with no default; an Assemble button, enabled only while the status is "In preparation"; and the package: status, SVN Branch, SVN and Jenkins evidence, the Diffs grouped by Platform then Category with each Changed File's path, Revision, and repository link and the diff text in a collapsed block, the Jenkins Builds newest first with their result and the preselected one marked, the Review Checklist as one tab per Platform listing its Changed Files, the Review Record id, and `missing` (2a1) as an alert. Build times show in UTC, labelled "UTC" (see Open questions).
-- `vite.config.ts` (reused, revised): a development-server proxy sending `/api` to `http://127.0.0.1:8000`. Configuration only.
-- `README.md` (reused, revised): a "Run the page" section.
-- Tests: `src/api.test.ts` (extended), `src/errors.test.ts` (new), `src/rev/reviewPackage.test.ts` (new). No new packages.
+- `src/App.tsx` (reused): switches between dashboard, create, and package screens without adding a router.
+- `src/rev/TicketDashboard.tsx` (reused, extended): loads ticket summaries, applies Owner/Status filters, and loads details before Review.
+- `src/rev/ReviewCreationPage.tsx` (new): shows the selected ticket context, accepts Platform selections, creates the package, then hands its id to the package screen.
+- `src/rev/reviewPackage.ts` (reused, extended): package types, create/load/assembly calls, error messages, grouping, evidence, and review-id helpers.
+- `src/rev/ReviewPackagePage.tsx` (reused, extended): loads and assembles the created package automatically; preserves manual Load/Assemble behavior for existing packages and keeps the new id visible after assembly errors.
+- `src/rev/tickets.ts` (reused, extended): ticket summary/detail validation, filtering, and Central Time formatting for last update.
+- `vite.config.ts` and `README.md` (reused): retain the existing development proxy and document the working local flow.
+- Tests: `src/api.test.ts` covers JSON request bodies; `src/rev/reviewPackage.test.ts` covers create/load/assembly API behavior; `src/rev/tickets.test.ts` covers filters and ticket timestamps. No new packages.
 
 ## Sequence
 
@@ -210,24 +198,17 @@ sequenceDiagram
         P->>C: getTicket(ticketKey) (step 1)
         C->>API: GET /jira-tickets/{ticketKey} (step 1)
         API->>J: get_ticket(ticketKey) (step 1)
-        alt ticket details unavailable or missing
+        alt ticket details unavailable or not found
             J-->>API: Jira unavailable or ticket absent (step 1)
             API-->>P: 503 JIRA_UNAVAILABLE or 404 JIRA_TICKET_NOT_FOUND (step 1)
-            P-->>A: show error and keep Review unavailable (step 1)
+            P-->>A: show error; no ticket details are treated as verified (step 1)
         else ticket detail returned
-            J-->>API: ticket identity and approved change context (step 1)
+            J-->>API: ticket identity and synthetic change context (step 1)
             API-->>P: ticket detail envelope (step 1)
             P-->>A: show selected ticket in detail panel (step 1)
             A->>P: press Review to open create form for that ticket (step 1)
-            P->>C: getReviewConfiguration() (step 2)
-            C->>API: GET /review-configuration (step 2)
-            break template unavailable
-                API-->>P: 503 REVIEW_TEMPLATE_UNAVAILABLE (step 2)
-                P-->>A: show template warning and disable Create until configuration is available (step 2)
-            end
-            API-->>P: supported Platforms and configured Review Checklist template (step 2)
-            P-->>A: show ticket context, Platform choices, and template (steps 1–2)
-            A->>P: select Platforms and confirm review metadata (step 3)
+            P-->>A: show ticket context and supported Platform choices (steps 1–2)
+            A->>P: select Platforms (step 3)
             P->>C: createReview(ticketKey, platforms) (step 3)
             C->>API: POST /review-packages (step 3)
             API->>R: create(request, server-resolved Author) (steps 3–4)
@@ -240,19 +221,19 @@ sequenceDiagram
             else supported Platforms
                 R->>J: get_ticket(ticketKey), retrieve context for the package snapshot (steps 1, 3)
                 alt missing or incomplete Jira Ticket (1a)
-                    J-->>R: ticket absent or required description missing (step 1a1)
+                    J-->>R: ticket absent or description missing or blank (step 1a1)
                     R-->>API: 404 JIRA_TICKET_NOT_FOUND or 422 JIRA_TICKET_INCOMPLETE (step 1a1)
                     API-->>P: safe error envelope; no Review Package is created (step 1a1)
-                    A->>P: correct the ticket reference and select again (step 1a2)
-                    P-->>A: return to the dashboard to select a ticket (step 1a2)
+                    P-->>A: keep the create form open and show the error (step 1a1)
+                    A->>P: return to the dashboard and select another ticket (step 1a2)
                 else Jira unavailable
                     J-->>R: IntegrationUnavailable(Jira) (step 1, SI-jira-read, 8.2.1)
                     R-->>API: JIRA_UNAVAILABLE (step 1, 8.2.1)
                     API-->>P: 503 JIRA_UNAVAILABLE, source "Jira" (step 1, 8.2.1)
                 else valid Jira Ticket
                     J-->>R: verified Jira Ticket context (steps 1, 3)
-                    R->>DB: atomically create Review Package with template id, one Review Record, Audit Event (step 4)
-                    DB-->>R: persisted package (step 4)
+                    R->>DB: atomically insert Review Package, one Review Record, Audit Event (step 4)
+                    DB-->>R: stored package (step 4)
                     R-->>API: package with unique review id, status "In preparation" (step 4)
                     API-->>P: 201, package envelope (step 4)
                     P-->>A: display the created package in "In preparation" (step 6)
@@ -262,7 +243,7 @@ sequenceDiagram
                     alt assembly succeeds
                         AS-->>API: updated package (step 5)
                         API-->>P: package status and materials (steps 5–6)
-                    else assembly execution fails (SVN/Jenkins outage, ASSEMBLY_INCOMPLETE, or template unavailable)
+                    else assembly execution fails (SVN/Jenkins outage or ASSEMBLY_INCOMPLETE)
                         AS->>DB: clear assembly-derived evidence only; preserve created package, Review Record, Platforms, Jira context, and creation Audit Event (step 5)
                         AS-->>API: existing assembly error envelope (step 5)
                         API-->>P: error (step 5)
@@ -289,7 +270,6 @@ sequenceDiagram
     participant DB as ReviewPackageRepository
     participant SVN as SvnAdapter
     participant J as JenkinsAdapter
-    participant CFG as ReviewConfigurationProvider
     P->>R: POST /api/v1/review-packages/{reviewId}/assembly (after creation, step 5)
     R->>S: assemble(reviewId) (steps 1–6)
     S->>DB: get(reviewId), must be "In preparation" (PRE-1; before step 1)
@@ -335,18 +315,9 @@ sequenceDiagram
                         else matching Jenkins Builds
                             S->>S: builds newest first, most recent preselected (step 4)
                         end
-                        S->>CFG: getTemplate(package.template_id) (step 5)
-                        alt Review Checklist template unavailable (5a1)
-                            CFG-->>S: template unavailable (step 5a1)
-                            S->>DB: clear assembly-derived evidence only; preserve creation data and Audit Event; status stays "In preparation" (step 5a1)
-                            S-->>R: REVIEW_TEMPLATE_UNAVAILABLE; keep package incomplete (step 5a1)
-                            R-->>P: 503; package remains "In preparation" (step 5a1)
-                        else template available
-                            CFG-->>S: configured Review Checklist template (step 5)
-                            S->>S: one Review Checklist, a tab per Platform listing its Changed Files; retain the creation-time Review Record (step 5)
-                            S->>DB: save, status "Materials assembled" unless 2a1 or 4a1 applies (step 6)
-                            R-->>P: 200, the package and anything missing (step 6)
-                        end
+                        S->>S: one Review Checklist, a tab per Platform listing its Changed Files; retain the creation-time Review Record (step 5)
+                        S->>DB: save, status "Materials assembled" unless 2a1 or 4a1 applies (step 6)
+                        R-->>P: 200, the package and anything missing (step 6)
                     end
                 end
             end
@@ -387,12 +358,12 @@ sequenceDiagram
             P->>P: no build marked, "no matching Jenkins Build" shown (step 4a1)
         end
     else error envelope (8.2.1)
-        API-->>C: 4xx or 5xx, {code, message, source} (steps 2, 4, 5a1; 8.2.1)
+        API-->>C: 4xx or 5xx, {code, message, source} (steps 2, 4; 8.2.1)
         C-->>P: error (steps 2, 4, 5a1)
         P->>P: messageFor(error), from the Error messages table (steps 2, 4, 5a1)
-        opt SVN_UNAVAILABLE, JENKINS_UNAVAILABLE, ASSEMBLY_INCOMPLETE, REVIEW_TEMPLATE_UNAVAILABLE, or REVIEW_PACKAGE_NOT_IN_PREPARATION
+        opt SVN_UNAVAILABLE, JENKINS_UNAVAILABLE, ASSEMBLY_INCOMPLETE, or REVIEW_PACKAGE_NOT_IN_PREPARATION
             P->>C: getReviewPackage(reviewId) (step 2, 4, or 5a1)
-            C->>API: GET; unavailable evidence remains "unavailable"; a template warning does not mark the package complete (steps 2, 4, 5a1; 8.2.1)
+            C->>API: GET; unavailable evidence remains "unavailable" (steps 2, 4; 8.2.1)
         end
     end
 ```
@@ -405,6 +376,11 @@ The Caller column describes permissions when `SEC-authenticated-access` lands. U
 
 | Endpoint or job | Caller (who may) | Request | Success | Errors, by extension |
 |---|---|---|---|---|
+| `GET /api/v1/jira-tickets` | Authenticated Author authorized to create a review | None. The local dashboard filters Owner and Status in the browser; production ticket scope remains subject to `OI-57` | `200`: seven open Synthetic Data summaries with `key`, `title`, `status`, and synthetic `owner`; production fields remain subject to `OI-58` | Unauthenticated/unauthorized when `SEC-authenticated-access` lands: `401`/`403`. Jira unavailable: `503 JIRA_UNAVAILABLE`, `source: "Jira"` |
+| `GET /api/v1/jira-tickets/{ticketKey}` | Same | Jira Ticket key | `200`: local fake returns `key`, `title`, `status`, `owner`, `assignee`, `priority`, `platforms`, `updated_at`, and `description`; production snapshot mapping remains subject to `OI-55` and `OI-58` | Unknown ticket: `404 JIRA_TICKET_NOT_FOUND`. Jira unavailable: `503 JIRA_UNAVAILABLE`, `source: "Jira"`. Unauthenticated/unauthorized when `SEC-authenticated-access` lands: `401`/`403` |
+| `POST /api/v1/review-packages` | Authenticated Author authorized to create a review for the selected project/Platform | `project_ticket` (selected Jira Ticket key), `platforms` (non-empty array) | `201`: package with an opaque UUID-based id unique within the in-memory store, synthetic server-resolved Author, server-retrieved Jira context snapshot, selected Platforms, one Review Record, and status "In preparation"; no evidence read yet, empty Diffs/builds/`missing`, and no Review Checklist. Package and Audit Event insert together under the repository lock | Missing ticket: `404 JIRA_TICKET_NOT_FOUND`. Missing/blank description: `422 JIRA_TICKET_INCOMPLETE`, no package saved. Unsupported or empty Platform selection: `422 PLATFORM_UNSUPPORTED`, listing supported values, no package saved. Jira unavailable: `503 JIRA_UNAVAILABLE`, `source: "Jira"`. Unauthenticated/unauthorized when `SEC-authenticated-access` lands: `401`/`403` |
+| `POST /api/v1/review-packages/{reviewId}/assembly` | The package's authenticated Author; called automatically by the page after creation or explicitly to resume | None | `200`: the package, with its status, SVN Branch, Diffs (each with its Platform, Category, and Changed Files with Revision and repository link), candidate Jenkins Builds newest first with one preselected, the Review Checklist tabs, the creation-time Review Record, and `missing` (the Changed Files without a Revision, 2a1). 4a1: status "Pending build validation", no build preselected | SVN unavailable: `503 SVN_UNAVAILABLE`, `source: "SVN"`. Jenkins unavailable: `503 JENKINS_UNAVAILABLE`, `source: "Jenkins"`. No branch, several branches, no Changed Files, or an unclassifiable path: `409 ASSEMBLY_INCOMPLETE`, naming the gap. On any failure, clear only assembly-derived evidence and preserve package context, Review Record, selected Platforms, and Audit Event. Package not "In preparation": `409 REVIEW_PACKAGE_NOT_IN_PREPARATION`. Unknown id: `404 REVIEW_PACKAGE_NOT_FOUND`. Unauthenticated/unauthorized when `SEC-authenticated-access` lands: `401`/`403` |
+| `GET /api/v1/review-packages/{reviewId}` | The package's authenticated Author or another assigned participant allowed by `SEC-role-based-review-access` | None | `200`: stored package. After an assembly error, returns the created package, Review Record, selected Platforms, and Jira Ticket context; the Audit Event remains in memory and assembly-derived evidence is cleared | `404 REVIEW_PACKAGE_NOT_FOUND`. Unauthenticated/unauthorized when `SEC-authenticated-access` lands: `401`/`403` |
 | `GET /api/v1/review-configuration` | Authenticated Author authorized to create a review | None | `200`: supported Platforms and the configured Review Checklist template | Unauthenticated/unauthorized when `SEC-authenticated-access` lands: `401`/`403` envelope. Template unavailable: `503 REVIEW_TEMPLATE_UNAVAILABLE`, `source: null`; the page warns and disables Create until PRE-3 holds |
 | `GET /api/v1/jira-tickets` | Authenticated Author authorized to create a review | None for the Synthetic Data dashboard. Ticket scope and filters await `OI-57` | `200`: Jira Ticket summaries for the dashboard from the Integration Gateway | Unauthenticated/unauthorized when `SEC-authenticated-access` lands: `401`/`403`. Jira unavailable: `503 JIRA_UNAVAILABLE`, `source: "Jira"` |
 | `GET /api/v1/jira-tickets/{ticketKey}` | Same | Jira Ticket key | `200`: ticket identity, project association, description, and other fields approved by `OI-55` and `OI-58` | Unknown ticket: `404 JIRA_TICKET_NOT_FOUND`. Jira unavailable: `503 JIRA_UNAVAILABLE`, `source: "Jira"`. Unauthenticated/unauthorized when `SEC-authenticated-access` lands: `401`/`403` |
@@ -420,6 +396,9 @@ The Caller column describes permissions when `SEC-authenticated-access` lands. U
     "review_id": "rev-0001",
     "status": "Materials assembled",
     "jira_ticket_key": "SYN-1",
+    "jira_ticket": null,
+    "selected_platforms": [],
+    "author_identity": null,
     "svn_branch": "SYN-1-timer-fix",
     "svn_evidence": "available",
     "jenkins_evidence": "available",
@@ -457,8 +436,7 @@ The Caller column describes permissions when `SEC-authenticated-access` lands. U
 - Statuses are the use case's display strings exactly. Field names are snake_case. `platform` and `category` are lowercase, spelled exactly as the path segment. Paths are full repository paths, and the same string appears in the Diff, the checklist tab, and `missing`.
 - `last_author` is the SVN author of the Changed File's latest Revision on the branch, or `null` when SVN reports none; a missing author is shown as nothing, not flagged as a gap, because no rule requires it. It feeds the export's "last author" field.
 - `missing` entries read `{"path": …, "missing": "revision"}`. `preselected_build` is `null` under 4a1. `svn_evidence` and `jenkins_evidence` are `"available"`, `"unavailable"`, or `null` when that system has not been asked yet: before the first assembly, and `jenkins_evidence` after an SVN outage, since Jenkins is not queried then.
-- After an SVN or Jenkins outage, `ASSEMBLY_INCOMPLETE`, or template outage, clear only assembly-derived evidence (branch, Diffs, builds, checklist, `missing`, and preselected build); preserve the created package, creation-time Review Record, selected Platforms, Jira Ticket context, and creation Audit Event. The status remains "In preparation". Evidence fields record what was observed: a Jenkins outage stores `svn_evidence: "available"`, `jenkins_evidence: "unavailable"`; an `ASSEMBLY_INCOMPLETE` stores `svn_evidence: "available"`, `jenkins_evidence: null`.
-- After an SVN or Jenkins outage, or an `ASSEMBLY_INCOMPLETE`, the stored package has no materials (no branch, Diffs, builds, checklist, record, or `missing`), with each system's evidence as observed: a Jenkins outage stores `svn_evidence: "available"`, `jenkins_evidence: "unavailable"`; an `ASSEMBLY_INCOMPLETE` stores `svn_evidence: "available"`, `jenkins_evidence: null`. Nothing half-assembled or left over from an earlier run is stored.
+- After an SVN or Jenkins outage or `ASSEMBLY_INCOMPLETE`, clear only assembly-derived evidence (branch, Diffs, builds, checklist, `missing`, and preselected build); preserve the created package, creation-time Review Record, selected Platforms, Jira Ticket context, and creation Audit Event. The status remains "In preparation". Evidence fields record what was observed: a Jenkins outage stores `svn_evidence: "available"`, `jenkins_evidence: "unavailable"`; an `ASSEMBLY_INCOMPLETE` stores `svn_evidence: "available"`, `jenkins_evidence: null`.
 - The Review Checklist has a tab for each Platform the change touches, in shared, alpha, beta order; Diffs are in Platform then Category order, and files within a Diff by path. The Review Record id is the review id with `rev-` replaced by `rr-`.
 - Errors: `source` is `null` when no external system is involved. `ASSEMBLY_INCOMPLETE` names the gap in `message` only. `reviewId` is an opaque string, and any unknown one gives `404`.
 
@@ -472,9 +450,8 @@ What the page shows the Author for each code. The code itself is shown in small 
 |---|---|---|
 | `JIRA_UNAVAILABLE` | Jira did not respond, so ticket information could not be verified. No ticket data is treated as current. Try again later. | Shows Jira as unavailable and offers a retry. Keeps the selected ticket reference if one exists. Review requires loaded details, and Create requires Jira verification |
 | `JIRA_TICKET_NOT_FOUND` | That Jira Ticket could not be found. Select another ticket from the dashboard. | Returns to the dashboard; no package is created |
-| `JIRA_TICKET_INCOMPLETE` | This Jira Ticket is missing its description. Select a Jira Ticket that includes a description, then try again. | Returns to ticket selection; no package is created |
+| `JIRA_TICKET_INCOMPLETE` | This Jira Ticket is missing its description. Select a Jira Ticket that includes a description, then try again. | Keeps the create form open; no package is created |
 | `PLATFORM_UNSUPPORTED` | Choose one or more supported Platforms: {supported values}. | Keeps the form and lists the valid choices; no package is created |
-| `REVIEW_TEMPLATE_UNAVAILABLE` | The configured Review Checklist template is unavailable, so the review cannot be created or its materials completed yet. | Before creation, disables Create. During assembly, keeps the created package in "In preparation", reloads it, and shows an explicit warning; no materials are marked complete |
 | `SVN_UNAVAILABLE` | SVN did not respond, so the Changed Files could not be read. No assembly evidence was saved; the created package and Review Record remain In preparation. Try Assemble again later. | Reloads the package; SVN evidence shows "unavailable" |
 | `JENKINS_UNAVAILABLE` | Jenkins did not respond, so the Jenkins Builds could not be read. No assembly evidence was saved; the created package and Review Record remain In preparation. Try Assemble again later. | Reloads; Jenkins evidence shows "unavailable", never passing |
 | `ASSEMBLY_INCOMPLETE` | The materials could not be assembled: {the server's message}. | Reloads. The created package and Review Record remain; assembly evidence is cleared. The server's message is the only place the gap is named (no SVN Branch, several, no Changed Files, or the unclassifiable path) |
@@ -501,30 +478,30 @@ _[Only the decisions a reader could not recover from the code. **Each one names 
 
 **The Jenkins adapter cannot start a build.** Rejected: triggering a build when none matches, because the client said to prompt the author (`OI-35`).
 
-**Assembly proceeds only on exactly one SVN Branch whose name contains the ticket key.** None, or several, gives `409 ASSEMBLY_INCOMPLETE` (branch). When several match, the author should choose (`OI-29`); that choice is not built in v0.1.0, and the fixture has exactly one match. Rejected: taking the first match, which would silently assemble evidence from the wrong branch.
+**Assembly proceeds only on exactly one SVN Branch whose name contains the ticket key.** None, or several, gives `409 ASSEMBLY_INCOMPLETE` (branch). When several match, the author should choose (`OI-29`); that choice is not built in v1.0.0, and each demo ticket fixture has at most one matching branch. Rejected: taking the first match, which would silently assemble evidence from the wrong branch.
 
-**The v0.1.0 fixture store stays in memory; review creation uses PostgreSQL behind the repository interface.** Rejected: keeping newly created Reviews in memory, because `CO-database` requires PostgreSQL for Review data and an in-memory id cannot provide durable uniqueness or atomic audit recording.
+**v1.0.0 keeps Review Packages in the existing in-memory repository.** Package, Review Record, and Audit Event creation occurs under one repository lock; restarting the process clears them. No PostgreSQL driver or production persistence is part of this demo. This is the team's provisional v1.0.0 decision, not a change to the eventual system data-store decision.
 
 **`project_ticket` is the selected Jira Ticket key; project authorization is derived from the Jira Ticket.** Rejected: trusting a separate client-supplied project value, which could disagree with the selected ticket. The project is resolved through the read-only Jira adapter.
 
-**Review IDs are opaque and globally unique, enforced by the PostgreSQL primary key.** Rejected: project-local-only IDs, because package retrieval and routes use the review id without a project path segment.
+**Review IDs are opaque UUID-based ids, unique within the in-memory repository.** Rejected: project-local-only ids, because package retrieval and routes use the review id without a project path segment. Durability and global uniqueness across restarts are not promised by the demo.
 
 **The review package page (issue #51):**
 
-- **One page, chosen by a query parameter and an input; no router.** `?review=<id>` prefills the review id input, and Load reads it. Rejected: a router library, a dependency for one page; and hand-written path routing, which is scope with no second page to route to.
+- **Dashboard, create, and package are separate screens switched by `App` state; no router is added.** A newly created id is written to `?review=<id>` and automatically loaded and assembled. An existing query parameter still prefills the package id input for manual Load. Rejected: a router dependency for this small local flow.
 - **The page reaches the API through Vite's development proxy.** Rejected: CORS middleware on the backend, which changes a released endpoint and opens a cross-origin path the one-deployable shape (`KD-deployment-shape`) never needs.
 - **The page's logic is in plain functions, unit-tested with Vitest; nothing renders in a test.** Rejected: component tests, which need a testing library and a browser-environment package nobody has confirmed (charter: a person confirms every dependency).
-- **After `SVN_UNAVAILABLE`, `JENKINS_UNAVAILABLE`, `ASSEMBLY_INCOMPLETE`, `REVIEW_TEMPLATE_UNAVAILABLE`, or `REVIEW_PACKAGE_NOT_IN_PREPARATION`, the page reloads the package; after any other error it does not** (the Error messages table). Those codes are the errors after which the stored package may show something new. Rejected: showing only the message, because the stored evidence and actual status would not be visible; and reloading after every error, because after `API_UNREACHABLE` the reload fails too and after `VALIDATION_FAILED` nothing changed.
+- **After `SVN_UNAVAILABLE`, `JENKINS_UNAVAILABLE`, `ASSEMBLY_INCOMPLETE`, or `REVIEW_PACKAGE_NOT_IN_PREPARATION`, the page reloads the package; after any other error it does not** (the Error messages table). Those codes are the errors after which the stored package may show something new. Rejected: showing only the message, because the stored evidence and actual status would not be visible; and reloading after every error, because after `API_UNREACHABLE` the reload fails too and after `VALIDATION_FAILED` nothing changed.
 - **Assemble is enabled only while the status is "In preparation".** This is a convenience (section 8.2.5); PRE-1 is enforced by the API, and its `409` is still mapped for a second tab. Rejected: always enabled, which invites a click that can only fail.
 - **Each area keeps its own error messages; the shared codes and the fallback are in the trunk.** Rejected: one table for every area, which each later use case would edit and conflict on. An unknown code gets the fallback with the code, never a blank.
 - **Jira access stays server-side and read-only.** Dashboard listing, detail, and create-time ticket retrieval pass through the Integration Gateway; the create request submits only the selected ticket key and Platforms, and the Application stores a context snapshot retrieved from Jira. Rejected: browser-to-Jira access or trusting client-submitted ticket context, which would expose credentials or let stale/forged data become authoritative (`SI-jira-read`, sections 8.1 and 8.2.4).
 - **Review opens creation for the selected tile.** Selecting a tile loads the details. Review opens the form, and Create submits the ticket key and selected Platforms for server validation.
-- **The Author explicitly selects affected Platforms.** The server validates selections against configured options; it does not infer a Platform from the Jira Ticket or from file paths. Rejected: automatic inference, because `OI-32` concerns classifying Changed Files and does not define the Platform-selection rule.
+- **The Author explicitly selects affected Platforms.** The server validates selections against the current supported Platform values; it does not infer them from Jira or file paths. Rejected: automatic inference, because `OI-32` concerns classifying Changed Files and does not define the Platform-selection rule.
 - **No Jira Ticket context edits are exposed until `OI-53` is resolved.** The prototype permits editing, but neither the use case nor current requirements identify editable fields or validation. Rejected: a generic editable form, because it would let the Author change authoritative change context without a defined contract. If edits are approved, they must be package-local and must never write back to Jira (`SI-jira-read`).
 - **Create persists first, then the page automatically calls the existing assembly endpoint.** The page displays the new id and "In preparation" before starting assembly; if assembly fails, that same id remains available to resume. Rejected: combining creation and assembly into one request, because an assembly outage could hide a successful create and a retry could create a duplicate Review Package. No background queue is introduced.
-- **Creation and its Audit Event are one PostgreSQL transaction.** Rejected: recording the Audit Event after the package commit, because a failure between writes would leave a status-changing action unaudited (sections 8.2.8–8.2.9, `FR-AUDIT-action-log`).
-- **A template outage is an explicit incomplete state.** The configured template id is saved with the package; if its template cannot be retrieved during assembly, return `503 REVIEW_TEMPLATE_UNAVAILABLE` and leave the package in "In preparation". Rejected: assembling an empty checklist or reporting success, because that would violate `BR-review-package-required` and mask missing evidence. The Author's recovery action in 5a2 remains open as `OI-54`.
-- **The creation form uses the existing page and API client; it adds no router or component-testing package.** Rejected: another page-routing dependency for this one flow; the existing API boundary and manual browser verification cover it.
+- **Creation and its Audit Event are inserted under the same in-memory repository lock.** Rejected: separate writes, because a failure between them would leave a status-changing action unaudited (sections 8.2.8–8.2.9, `FR-AUDIT-action-log`).
+- **Configured checklist templates remain outside this local slice.** The existing assembler builds checklist tabs from the Changed Files; the template format and unaffected tabs remain open (`OI-44`). The demo does not invent a template id or return a template-ready claim.
+- **The create form uses the existing API client and local screen state.** Rejected: another page-routing or component-testing dependency; unit tests cover API and helper behavior, and the local flow is verified manually.
 
 **Page implementation rules** (from the questions test on issue #51):
 
@@ -552,9 +529,9 @@ _[Only the decisions a reader could not recover from the code. **Each one names 
 
 _[The **change** this area makes to the data. If nothing changes, say "No change" and give the reason.]_
 
-Review creation adds durable `ReviewPackage` data in PostgreSQL: opaque globally unique review identifier, server-resolved Author identity, Jira Ticket key and server-retrieved context snapshot, selected Platforms, configured template id, and status. It creates exactly one `ReviewRecord` and a creation `AuditEvent` in the same transaction. Assembly reuses that package and Review Record rather than creating a second record. The Jira Ticket response is an integration DTO; no client-supplied ticket context is authoritative. The required Jira fields and snapshot mapping (`OI-55`), package-local context edits (`OI-53`), and full Review Record mapping (`OI-46`) remain open, so the schema must not invent those fields. Creation retry behavior after a lost response remains open (`OI-56`).
+Review creation adds a `ReviewPackage` to the in-memory repository: UUID-based review identifier, server-resolved synthetic Author identity, Jira Ticket key and server-retrieved context snapshot, selected Platforms, and status. It creates exactly one `ReviewRecord` and a creation `AuditEvent` under the same repository lock. Assembly reuses that package and Review Record rather than creating a second record. The Jira Ticket response is an integration DTO; no client-supplied ticket context is authoritative. The production Jira fields and snapshot mapping (`OI-55`), package-local context edits (`OI-53`), and full Review Record mapping (`OI-46`) remain open. Creation retry behavior after a lost response remains open (`OI-56`).
 
-The Review Checklist continues to use the configured template and the package organization in `BR-review-package-required`; the actual template and treatment of unaffected Platform tabs remain open (`OI-44`). The page stores no independent state; it displays the Application response.
+The existing assembler builds Review Checklist tabs from classified Changed Files. The configured template and treatment of unaffected Platform tabs remain open (`OI-44`). The page stores no package state independently; it displays the Application response.
 
 ```mermaid
 erDiagram
@@ -568,7 +545,6 @@ erDiagram
         string author_identity
         string jira_ticket_key
         string ticket_context_snapshot
-        string template_id
         string status
     }
     REVIEW_PACKAGE_PLATFORM {
@@ -598,7 +574,6 @@ The package and Audit Event store the server-resolved identity. When sign-in lan
 stateDiagram-v2
     [*] --> InPreparation: create Review Package
     InPreparation --> InPreparation: Jira/SVN unavailable or incomplete evidence
-    InPreparation --> InPreparation: Review Checklist template unavailable (5a1)
     InPreparation --> MaterialsAssembled: assembly complete
     InPreparation --> PendingBuildValidation: no matching Jenkins Build
 ```
@@ -613,7 +588,7 @@ _[Which existing services, components, and conventions this area uses rather tha
 - Code conventions: section 8.2.4. The area lives in `app/rev/`, and the adapters in `app/integration/`.
 - Testing: section 8.2.10, Synthetic Data only. The tests use FastAPI's `TestClient` as `backend/tests/test_health.py` does.
 - The Application supplies the synthetic Author for local development. When `SEC-authenticated-access` lands, the Application boundary enforces sign-in and authorization (sections 8.1 and 8.2.5). Network exposure requires that enforcement and the identity provider/protocol from `OI-23`.
-- The package and creation Audit Event are written transactionally to PostgreSQL (sections 8.2.6, 8.2.8 and 8.2.9); the audit timestamp comes from the replaceable clock and is stored in UTC (8.2.2).
+- The package and creation Audit Event are inserted together under the repository lock; the audit timestamp comes from the replaceable clock and is stored in UTC (sections 8.2.2 and 8.2.9).
 - Application logs follow section 8.2.7: include the request correlation id and safe operation outcome, but never Jira context, descriptions, or Diff contents.
 - The page: `apiPath` in `frontend/src/api.ts` (reused), and the section 8.2.3 envelope read once, in `parseEnvelope`. Browser checks (the disabled Assemble button) are convenience only (section 8.2.5). Display times in Central Time per section 8.2.2 and resolved `OI-39`.
 
@@ -623,17 +598,17 @@ _[One row per flow: the main success scenario and **every** extension this docum
 
 | Use case, flow | Level | Asserts |
 |---|---|---|
-| UC-REV-create-review main, steps 1–6 | integration | With a synthetic Jira Ticket and configured template, the dashboard list returns fixture summaries and the detail endpoint returns the selected ticket; Create persists one Review Package with a globally unique id, server-configured synthetic Author, selected Platforms, server-retrieved context snapshot, one Review Record, and one creation Audit Event; the initial response has status "In preparation", no evidence read yet, empty material lists, and no Review Checklist; the page automatically calls assembly, which updates the same package; GET returns the stored state |
+| UC-REV-create-review main, steps 1–6 | integration | With synthetic Jira data, the dashboard list returns summaries and the detail endpoint returns the selected ticket; Create inserts one Review Package with a UUID-based id, server-configured synthetic Author, selected Platforms, server-retrieved context snapshot, one Review Record, and one creation Audit Event; the initial response has status "In preparation", no evidence read yet, empty material lists, and no Review Checklist; the page automatically calls assembly, which updates the same package; GET returns the stored state |
 | UC-REV-create-review 1a1/1a2 | integration | A missing ticket or description returns the specific safe error, creates no package or Audit Event, and lets the Author select a corrected Jira Ticket and complete creation |
 | UC-REV-create-review 3a1/3a2 | integration | An unsupported Platform returns `422 PLATFORM_UNSUPPORTED` with valid options, creates no package or Audit Event, and a valid selection succeeds; an empty selection is rejected because `platforms` is required |
 | `SI-jira-read` unavailable | integration | For dashboard listing, detail retrieval, and Create, a failing Jira fake returns `503 JIRA_UNAVAILABLE` with `source: "Jira"`; the page shows unavailable data, offers retry, and creates no package |
-| `SEC-authenticated-access`, `UC-REV-create-review PRE-1` | integration | When `SEC-authenticated-access` lands, unauthenticated users receive `401` for dashboard listing, ticket details, review configuration, and creation. Unauthorized authenticated requests receive `403`. For the selected project/Platform, an authenticated Author authorized for that scope can perform those operations; an authenticated user not authorized for that scope is denied |
+| `SEC-authenticated-access`, `UC-REV-create-review PRE-1` | integration | When `SEC-authenticated-access` lands, unauthenticated users receive `401` for dashboard listing, ticket details, and creation. Unauthorized authenticated requests receive `403`. For the selected project/Platform, an authenticated Author authorized for that scope can perform those operations; an authenticated user not authorized for that scope is denied |
 | `SEC-role-based-review-access` | integration, when `SEC-authenticated-access` lands | Authenticated users can read an existing Review Package's protected contents only when assigned as its Author, reviewer, or moderator; authenticated non-participants and unauthenticated users are refused |
 | `SEC-authenticated-access`, `UC-REV-assemble-materials` Author authority | integration, when `SEC-authenticated-access` lands | Only the authenticated Author of an existing Review Package can assemble it; other authenticated users, including assigned reviewers or moderators, and unauthenticated users cannot invoke assembly |
-| Review Package creation atomicity (`FR-AUDIT-action-log`, 8.2.8–8.2.9) | integration | Package, one Review Record, and creation Audit Event commit together; a failed write leaves none of them; event actor and timestamp come from the server-resolved identity and the replaceable UTC clock |
-| Review configuration and PRE-3 | integration | Supported Platforms and the configured template are returned; missing template is explicit, disables Create, and never appears as an empty/passing template |
-| UC-REV-assemble-materials 5a1 | integration | If the saved Review Checklist template is unavailable, assembly returns `503 REVIEW_TEMPLATE_UNAVAILABLE`, leaves the created package "In preparation", and stores/displays no empty or complete checklist |
-| Page: Review Creation | manual, end to end | Open the dashboard, select a synthetic ticket tile, verify its details, and press Review. Verify the form uses the selected ticket and shows the template. Choose Platforms and press Create. Check that automatic assembly uses the same review id and leaves it available to resume on failure. Check Central Time for winter and summer UTC build timestamps (`OI-39`, section 8.2.2) |
+| Review Package creation atomicity (`FR-AUDIT-action-log`, 8.2.8–8.2.9) | integration | Package, one Review Record, and creation Audit Event insert together under the repository lock; a rejected duplicate id leaves the existing package and Audit Event unchanged; event actor and timestamp come from the server-resolved identity and replaceable UTC clock |
+| Provisional dashboard decisions (PR #66) | integration/UI | The fixture shows seven open tickets; Owner and Status filters combine; each detail includes assignee, priority, Platforms, last update, and description |
+| TKT-1001 fixture alignment (PR #67) | integration | Creating TKT-1001 selects its matching fake SVN branch and Jenkins build and returns "Materials assembled" |
+| Page: Review Creation | manual, end to end | Open the dashboard, select a synthetic ticket tile, verify its details, and press Review. Choose Platforms and press Create. Check that automatic assembly uses the same review id and leaves it available to resume on failure. Check that last update displays in Central Time (`America/Chicago`) |
 | UC-REV-assemble-materials main | integration | The fixture package's POST returns `200` with status "Materials assembled"; the SVN Branch matched; one Diff per Platform × Category touched and no other; every Changed File has a Revision and a repository link; each Review Checklist tab lists exactly the Changed Files in that Platform's Diffs (`BR-diff-checklist-match`); one Review Record; builds newest first with the most recent preselected; the Jenkins fake received no start-build call; the GET returns the same package |
 | UC-REV-assemble-materials step 3 | unit | `classify` maps each Platform × Category path to the right pair, for example `tools/shared/branches/<ticket>/…` to shared, tools |
 | UC-REV-assemble-materials 2a1 | integration | A Changed File without a Revision returns `200` with that file in `missing`, and the status stays "In preparation" |
@@ -641,7 +616,7 @@ _[One row per flow: the main success scenario and **every** extension this docum
 | 2a1 and 4a1 together | integration | Status stays "In preparation" (2a1 wins), no build preselected |
 | SVN unavailable (`SI-svn-read`, 8.2.1) | integration | A failing SVN fake gives `503 SVN_UNAVAILABLE` with `source: "SVN"`; the GET shows "In preparation", SVN evidence `unavailable`, and no Diffs; Jenkins was not called |
 | Jenkins unavailable (`SI-jenkins-read`, 8.2.1) | integration | A failing Jenkins fake gives `503 JENKINS_UNAVAILABLE` with `source: "Jenkins"`; the GET shows "In preparation" and `jenkins_evidence` `unavailable`, never "Pending build validation" |
-| Created package followed by assembly failure, then GET | integration | For SVN outage, Jenkins outage, `ASSEMBLY_INCOMPLETE`, and template outage, create the package successfully, fail assembly, then GET it; the original review id, creation-time Review Record, selected Platforms, and Jira Ticket context remain unchanged, and the creation Audit Event remains persisted. Only assembly-derived evidence is cleared, status remains "In preparation", and evidence fields reflect what was observed |
+| Created package followed by assembly failure, then GET | integration | For SVN outage, Jenkins outage, and `ASSEMBLY_INCOMPLETE`, create the package successfully, fail assembly, then GET it; the original review id, creation-time Review Record, selected Platforms, and Jira Ticket context remain unchanged, and the creation Audit Event remains in memory. Only assembly-derived evidence is cleared, status remains "In preparation", and evidence fields reflect what was observed |
 | No branch, several branches, no Changed Files | unit | Each gives `409 ASSEMBLY_INCOMPLETE` naming the gap; the status is unchanged, no assembly-derived evidence is stored, and `svn_evidence` reads `available` |
 | Re-run that hits `409` | integration | After an outage, or after 2a1, a re-run giving `ASSEMBLY_INCOMPLETE` leaves no stale assembly-derived evidence and `svn_evidence` `available` |
 | PRE-1 | integration | A second POST on an assembled package gives `409 REVIEW_PACKAGE_NOT_IN_PREPARATION` |
@@ -672,16 +647,14 @@ _[What this design could not settle and who can, and what could go wrong that yo
 - **Unclassifiable paths.** A path outside the `<category>/<platform>/…` pattern has no rule. The fixture avoids it. It goes to Sumalee with the `OI-32` confirmation.
 - **Assumptions to confirm with Sumalee Rodolph** (the team's readings of the 2026-11-06 meeting, treated as decided for this slice): `OI-29` (match the ticket key in the branch name; several → the author picks; none → blank), `OI-31` and `OI-36` (the package shape above), `OI-32` (the path rule), `OI-33` and `OI-34` (every section needs build evidence; newest first, most recent preselected), `OI-35` (prompt, never start a build), `OI-38` (SVN will have the information). Also, a Review Section in this shape is a Platform tab of the one Review Checklist.
 - **Re-running while "In preparation" is allowed.** A POST on a package still "In preparation" (after 2a1 or an outage) runs assembly again and overwrites the stored result, including any `unavailable` evidence. PRE-1 refuses only a package past "In preparation".
-- **PRE-2 and PRE-3 are not checked in v0.1.0.** PRE-2 (the author's permission) needs the Identity component, which is deferred with `SEC-authenticated-access`. PRE-3 (a section needing evidence) cannot be checked before assembly, because a section is a Platform tab and the tabs are built by assembly; every section needs build evidence anyway (`OI-33`).
+- **PRE-2 and PRE-3 are not checked in v1.0.0.** PRE-2 (the Author's permission) needs the Identity component, which is deferred with `SEC-authenticated-access`. PRE-3 (a section needing evidence) cannot be checked before assembly, because a section is a Platform tab and the tabs are built by assembly; every section needs build evidence anyway (`OI-33`).
 - **The page cannot show 2a1, 4a1, or an SVN or Jenkins outage against the running app,** because the fixture always takes the main path. The backend tests and the page's unit tests cover them; showing them to Sumalee would need another fixture, which is out of scope.
-- **A package in "Pending build validation" (4a1) is a dead end in v0.1.0.** Assemble is disabled, the API refuses a re-run past "In preparation" (PRE-1), and 4a2 (the Author running the build) is not built, so nothing moves the package on. The demo fixture never reaches 4a1. Whether 4a2 comes next is a question for Sumalee.
+- **A package in "Pending build validation" (4a1) is a dead end in v1.0.0.** Assemble is disabled, the API refuses a re-run past "In preparation" (PRE-1), and 4a2 (the Author running the build) is not built, so nothing moves the package on. The demo fixtures do not reach 4a1. Whether 4a2 comes next is a question for Sumalee.
 - **The page's rendering is not tested automatically** until a component-testing library is confirmed; the manual check covers it.
-- **Out of scope for v0.1.0:** 2a2 (alternate change set, `OI-38`), 4a2 (the author running a build), 5a2 (template recovery, pending `OI-54`), the author choosing among several branches or builds, merged-in work (`OI-30`), test and tools reviews (`OI-37`), real Jira, SVN, and Jenkins, re-running assembly once past "In preparation", and exporting the Review Checklist and Review Record.
-- **PostgreSQL dependency:** The team must confirm a driver before adding it. Creation uses PostgreSQL for the transactional package, Review Record, and Audit Event write, including in the local slice.
-- **Dashboard scope and fields await Sumalee’s answer.** `OI-57` covers filters and which Jira Tickets appear. `OI-58` covers the tile and detail-panel fields and statuses. A Synthetic Data fixture can demonstrate the flow while these decisions are open.
+- **Out of scope for v1.0.0:** 2a2 (alternate change set, `OI-38`), 4a2 (the Author running a build), 5a1/5a2 template configuration and recovery (pending `OI-44`/`OI-54`), the Author choosing among several branches or builds, merged-in work (`OI-30`), test and tools reviews (`OI-37`), real Jira, SVN, and Jenkins, re-running assembly once past "In preparation", and exporting the Review Checklist and Review Record.
+- **Dashboard decisions are provisional.** The local demo applies the Owner/Status filters, open-ticket scope, tile fields, and detail fields recorded in PR #66. `OI-57` and `OI-58` remain open for production Jira scope and fields.
 - **Enter Manually is deferred.** Sumalee’s prototype and [build-context issue #47](https://github.com/olehzu/RevView-OMNI/issues/47) identify a manual fallback during a Jira outage. This slice shows Jira as unavailable and offers a retry. `OI-59` tracks the manual-entry contract.
-- **Configuration storage is not specified:** `ReviewConfigurationProvider` is the Application boundary for Platform and template configuration; its internal source can be chosen during implementation without adding a separate service or changing the client-facing contract.
-- **Template recovery is not fully designed:** the system's 5a1 warning and incomplete state are specified, but the Author's 5a2 action is not; `OI-54` blocks accepting or substituting a template from the page.
+- **Template configuration and recovery are not implemented:** the demo uses the supported Platform enum and the existing checklist assembly behavior. `OI-44` and `OI-54` remain open for a configured template and the Author's recovery action.
 - **Client-defined data and recovery remain open:** `OI-44` (template format/tabs), `OI-46` (Review Record fields), `OI-53` (editable Jira context), `OI-55` (Jira context snapshot fields), and `OI-56` (create retry after an ambiguous response). The design deliberately does not invent these contracts; the form does not expose context edits until `OI-53` is resolved and the use-case contract is updated if needed.
 
 ---

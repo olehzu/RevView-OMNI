@@ -8,7 +8,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class ReviewPackageStatus(StrEnum):
@@ -77,6 +77,27 @@ class ReviewRecord(BaseModel):
     jira_ticket_key: str
 
 
+class JiraTicketContext(BaseModel):
+    key: str
+    title: str
+    status: str
+    owner: str
+    assignee: str
+    priority: str
+    platforms: list[Platform]
+    updated_at: datetime
+    description: str | None
+
+
+class AuditEvent(BaseModel):
+    event_id: str
+    actor_identity: str
+    action: str
+    review_id: str
+    result: str
+    occurred_at_utc: datetime
+
+
 class MissingMaterial(BaseModel):
     """A gap flagged for the author (extension 2a1, POST-2)."""
 
@@ -88,13 +109,16 @@ class ReviewPackage(BaseModel):
     review_id: str
     status: ReviewPackageStatus
     jira_ticket_key: str
+    jira_ticket: JiraTicketContext | None = None
+    selected_platforms: list[Platform] = Field(default_factory=list)
+    author_identity: str | None = None
     svn_branch: str | None = None
     svn_evidence: Evidence | None = None
     jenkins_evidence: Evidence | None = None
-    diffs: list[Diff] = []
-    jenkins_builds: list[JenkinsBuild] = []
+    diffs: list[Diff] = Field(default_factory=list)
+    jenkins_builds: list[JenkinsBuild] = Field(default_factory=list)
     """Newest first."""
     preselected_build: int | None = None
     review_checklist: ReviewChecklist | None = None
     review_record: ReviewRecord | None = None
-    missing: list[MissingMaterial] = []
+    missing: list[MissingMaterial] = Field(default_factory=list)

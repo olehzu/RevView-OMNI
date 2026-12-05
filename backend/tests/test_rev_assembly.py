@@ -28,7 +28,7 @@ def test_classify_maps_every_platform_and_category_from_the_path(
     assert classify(path) == (platform, category)
 
 
-def test_classify_tools_common_example_from_the_design():
+def test_classify_tools_shared_example_from_the_design():
     path = "tools/shared/branches/SYN-1-timer-fix/src/timer.py"
 
     assert classify(path) == (Platform.SHARED, Category.TOOLS)

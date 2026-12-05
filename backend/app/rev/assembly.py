@@ -172,7 +172,7 @@ class AssemblyService:
                 if any(d.platform == platform for d in diffs)
             ]
         )
-        record = ReviewRecord(
+        record = package.review_record or ReviewRecord(
             id="rr-" + review_id.removeprefix("rev-"),
             review_id=review_id,
             jira_ticket_key=ticket_key,
@@ -292,7 +292,6 @@ def _without_materials(
             "jenkins_builds": [],
             "preselected_build": None,
             "review_checklist": None,
-            "review_record": None,
             "missing": [],
         }
     )

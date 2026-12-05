@@ -280,7 +280,9 @@ def test_rerun_after_an_outage_overwrites_the_unavailable_evidence(world: World)
     assert world.package()["jenkins_evidence"] == "available"
 
 
-def _assert_no_materials_and_svn_available(data: dict[str, Any]) -> None:
+def _assert_no_materials_and_svn_available(
+    data: dict[str, Any], review_record: dict[str, str] | None = None
+) -> None:
     assert data["status"] == "In preparation"
     assert data["svn_branch"] is None
     assert data["svn_evidence"] == "available"
@@ -289,7 +291,7 @@ def _assert_no_materials_and_svn_available(data: dict[str, Any]) -> None:
     assert data["jenkins_builds"] == []
     assert data["preselected_build"] is None
     assert data["review_checklist"] is None
-    assert data["review_record"] is None
+    assert data["review_record"] == review_record
     assert data["missing"] == []
 
 
@@ -308,13 +310,16 @@ def test_rerun_after_an_outage_that_hits_409_keeps_no_stale_evidence(world: Worl
 
 def test_rerun_after_2a1_that_hits_409_keeps_no_stale_materials(world: World):
     world.use(branches=_branch_with_missing_revision())
-    assert world.assemble().json()["data"]["diffs"] != []
+    first_assembly = world.assemble().json()["data"]
+    assert first_assembly["diffs"] != []
 
     world.use(branches={"OTHER-2-docs": []})
     response = world.assemble()
 
     assert response.status_code == 409
-    _assert_no_materials_and_svn_available(world.package())
+    _assert_no_materials_and_svn_available(
+        world.package(), first_assembly["review_record"]
+    )
 
 
 # --- Nothing to assemble, through the API ----------------------------------------

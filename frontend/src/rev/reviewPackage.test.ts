@@ -6,6 +6,7 @@ import {
   assembleMaterials,
   canAssemble,
   type Diff,
+  createReviewPackage,
   evidenceLabel,
   formatBuildTime,
   getReviewPackage,
@@ -23,6 +24,9 @@ function reviewPackage(overrides: Partial<ReviewPackage> = {}): ReviewPackage {
     review_id: "rev-0001",
     status: "In preparation",
     jira_ticket_key: "SYN-1",
+    jira_ticket: null,
+    selected_platforms: [],
+    author_identity: null,
     svn_branch: null,
     svn_evidence: null,
     jenkins_evidence: null,
@@ -65,13 +69,13 @@ describe("messageFor with the review package messages", () => {
 
   it("gives the SVN_UNAVAILABLE message", () => {
     expect(shown("SVN_UNAVAILABLE")).toBe(
-      "SVN did not respond, so the Changed Files could not be read. Nothing was assembled and the package is still In preparation. Try Assemble again later.",
+      "SVN did not respond, so the Changed Files could not be read. Nothing was assembled; the created package and Review Record remain In preparation. Try Assemble again later.",
     );
   });
 
   it("gives the JENKINS_UNAVAILABLE message", () => {
     expect(shown("JENKINS_UNAVAILABLE")).toBe(
-      "Jenkins did not respond, so the Jenkins Builds could not be read. Nothing was assembled and the package is still In preparation. Try Assemble again later.",
+      "Jenkins did not respond, so the Jenkins Builds could not be read. Nothing was assembled; the created package and Review Record remain In preparation. Try Assemble again later.",
     );
   });
 
@@ -238,6 +242,35 @@ describe("getReviewPackage and assembleMaterials", () => {
     expect(calls).toEqual([
       ["GET", "/api/v1/review-packages/rev-0001"],
       ["POST", "/api/v1/review-packages/rev-0001/assembly"],
+    ]);
+  });
+
+  it("creates a package with the selected Jira Ticket and Platforms", async () => {
+    const calls: Array<[string, string, string | undefined]> = [];
+    const fetchFn: Fetch = (input, init) => {
+      calls.push([
+        init?.method ?? "",
+        input,
+        typeof init?.body === "string" ? init.body : undefined,
+      ]);
+      return Promise.resolve(
+        new Response(JSON.stringify({ data: reviewPackage() }), {
+          status: 201,
+        }),
+      );
+    };
+
+    await createReviewPackage("TKT-1001", ["shared", "alpha"], fetchFn);
+
+    expect(calls).toEqual([
+      [
+        "POST",
+        "/api/v1/review-packages",
+        JSON.stringify({
+          project_ticket: "TKT-1001",
+          platforms: ["shared", "alpha"],
+        }),
+      ],
     ]);
   });
 
