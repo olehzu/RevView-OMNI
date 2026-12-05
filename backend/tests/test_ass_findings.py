@@ -28,7 +28,7 @@ from app.cls.settings import ExportSettings
 from app.main import app
 from app.rev import fixtures
 from app.rev.models import AuditEvent, Platform, ReviewPackage, ReviewPackageStatus
-from app.rev.repository import CommentSave, ReviewPackageRepository
+from app.rev.repository import CommentCreate, CommentSave, ReviewPackageRepository
 from app.rev.router import get_repository
 
 REVIEW_ID = fixtures.NOTIFIED_REVIEW_ID
@@ -179,12 +179,12 @@ def _insert(
     status: ResolutionStatus = ResolutionStatus.OPEN,
     review_id: str = REVIEW_ID,
 ) -> ReviewComment | None:
-    """Create a finding; the store numbers it."""
+    """Create a finding; the store numbers it. None when it was not saved."""
     return world.repository.create_comment(
         _comment(0, status, review_id=review_id),
         _event,
         ReviewPackageStatus.NOTIFIED,
-    )
+    ).comment
 
 
 def _edit(world: World, comment: ReviewComment, expected: int) -> CommentSave:
@@ -217,6 +217,27 @@ def test_findings_recorded_at_the_same_moment_get_different_numbers(world: World
     assert len(world.events()) == 40
 
 
+def test_the_duplicate_check_runs_under_the_lock(world: World):
+    """3a1 for two identical findings recorded at once: exactly one is saved."""
+
+    def open_matches(stored: list[ReviewComment]) -> list[str]:
+        return [c.finding_id for c in stored if c.resolution_status == "open"]
+
+    def record(_: int) -> Any:
+        return world.repository.create_comment(
+            _comment(0), _event, ReviewPackageStatus.NOTIFIED, open_matches
+        )
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        outcomes = list(pool.map(record, range(40)))
+    saved = [o for o in outcomes if o.outcome == CommentCreate.SAVED]
+    refused = [o for o in outcomes if o.outcome == CommentCreate.DUPLICATE]
+    assert len(saved) == 1 and len(refused) == 39
+    assert all(o.duplicates == ["F-1"] and o.comment is None for o in refused)
+    assert len(world.repository.comments(REVIEW_ID)) == 1
+    assert len(world.events()) == 1
+
+
 def test_each_review_numbers_its_own_findings(world: World):
     world.repository.save(
         fixtures.notified_review_package().model_copy(update={"review_id": "rev-other"})
@@ -243,7 +264,11 @@ def test_the_store_saves_no_finding_outside_the_open_status(world: World):
     first = _insert(world)
     assert first is not None
     world.store(status=ReviewPackageStatus.MATERIALS_ASSEMBLED)
-    assert _insert(world) is None
+    refused = world.repository.create_comment(
+        _comment(0), _event, ReviewPackageStatus.NOTIFIED
+    )
+    assert refused.outcome == CommentCreate.NOT_OPEN
+    assert refused.comment is None
     assert _insert(world, review_id="rev-unknown") is None
     edited = first.model_copy(update={"version": 2})
     assert _edit(world, edited, expected=1) == CommentSave.NOT_OPEN
@@ -255,7 +280,7 @@ def test_the_store_hands_out_copies(world: World):
     draft = _comment(0)
     created = world.repository.create_comment(
         draft, _event, ReviewPackageStatus.NOTIFIED
-    )
+    ).comment
     assert created is not None
     draft.description = "changed after saving"
     created.description = "changed after creating"
@@ -649,6 +674,30 @@ def test_a_checklist_item_needs_the_template_and_a_general_finding_does_not(
     _data(_patch(world, "F-1", description="Reworded."))
 
 
+def test_an_edit_that_sends_the_stored_item_back_needs_no_template(world: World):
+    """The page sends every field; only a changed item is checked."""
+    item = world.items[0]
+    _data(_record(world, checklist_item=item, file_path=ALPHA_FILE), 201)
+    app.dependency_overrides[get_export_settings] = lambda: ExportSettings()
+    edited = _data(
+        _patch(
+            world,
+            "F-1",
+            description="Reworded.",
+            checklist_item=f" {item} ",
+            file_path=ALPHA_FILE,
+            line=None,
+        )
+    )
+    assert (edited["description"], edited["checklist_item"]) == ("Reworded.", item)
+    # A changed item is still checked, so it needs the template.
+    _error(
+        _patch(world, "F-1", checklist_item=world.items[1], version=2),
+        503,
+        "REVIEW_TEMPLATE_UNAVAILABLE",
+    )
+
+
 # Audit content (8.2.9) and logs (8.2.7).
 
 
@@ -689,4 +738,13 @@ def test_every_change_inserts_one_event_without_any_entered_text(
         assert "SECRET" not in event.model_dump_json()
         assert ALPHA_FILE not in event.model_dump_json()
     assert "SECRET" not in caplog.text
+    # Every route logs the Platform the same way, so one search finds them all.
+    lines = [r.getMessage() for r in caplog.records if r.name == "app.ass.findings"]
+    assert [line.split(" outcome=")[1].split(" ")[0] for line in lines] == [
+        "recorded",
+        "edited",
+        "disputed",
+        "refused",
+    ]
+    assert all("platform='alpha'" in line for line in lines)
     assert "finding_id='F-1'" in caplog.text

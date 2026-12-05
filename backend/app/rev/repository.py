@@ -1,6 +1,7 @@
 """The in-memory Review Package store used by the v1.0.0 demo."""
 
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from enum import StrEnum
 from threading import Lock
 
@@ -26,6 +27,23 @@ class CommentSave(StrEnum):
     """The package is gone or no longer in the status findings need (PRE-1)."""
     STALE = "stale"
     """A newer version is stored, or no such finding is."""
+
+
+class CommentCreate(StrEnum):
+    SAVED = "saved"
+    NOT_OPEN = "not open"
+    """The package is gone or no longer in the status findings need (PRE-1)."""
+    DUPLICATE = "duplicate"
+    """``matches`` named stored findings, so nothing was inserted (3a1)."""
+
+
+@dataclass(frozen=True)
+class CommentCreated:
+    outcome: CommentCreate
+    comment: ReviewComment | None = None
+    """The numbered finding, when ``outcome`` is SAVED."""
+    duplicates: list[str] = field(default_factory=list)
+    """The matching finding ids, when ``outcome`` is DUPLICATE."""
 
 
 class ReviewPackageRepository:
@@ -104,24 +122,28 @@ class ReviewPackageRepository:
         draft: ReviewComment,
         make_event: Callable[[ReviewComment], AuditEvent],
         open_status: ReviewPackageStatus,
-    ) -> ReviewComment | None:
-        """Number a new finding, insert it and its event, and return it; or, when the
-        package is gone or not in ``open_status``, insert neither and return None.
+        matches: Callable[[list[ReviewComment]], list[str]] | None = None,
+    ) -> CommentCreated:
+        """Number a new finding and insert it and its event, or insert neither.
 
-        The number is one past the review's highest, chosen in the same lock hold as
-        the write, so two findings recorded at once never share an id and a new
-        finding is never refused as stale. ``draft``'s id and version are ignored;
+        Neither is inserted when the package is gone or not in ``open_status``, or
+        when ``matches``, given the review's stored findings, names any of them (3a1).
+        Every check, the number, and the write share one lock hold, so two findings
+        recorded at once never share an id, are never refused as stale, and cannot
+        both pass the duplicate check. ``draft``'s id and version are ignored;
         ``make_event`` gets the numbered finding so the event can name it.
         """
         with self._lock:
             package = self._packages.get(draft.review_id)
             if package is None or package.status != open_status:
-                return None
-            numbers = [
-                c.number
-                for c in self._comments.values()
-                if c.review_id == draft.review_id
+                return CommentCreated(CommentCreate.NOT_OPEN)
+            stored = [
+                c for c in self._comments.values() if c.review_id == draft.review_id
             ]
+            duplicates = matches(stored) if matches else []
+            if duplicates:
+                return CommentCreated(CommentCreate.DUPLICATE, duplicates=duplicates)
+            numbers = [c.number for c in stored]
             comment = draft.model_copy(
                 update={"finding_id": f"F-{max(numbers, default=0) + 1}", "version": 1},
                 deep=True,
@@ -129,7 +151,7 @@ class ReviewPackageRepository:
             event = make_event(comment)
             self._comments[(comment.review_id, comment.finding_id)] = comment
             self._audit_events.append(event.model_copy(deep=True))
-            return comment.model_copy(deep=True)
+            return CommentCreated(CommentCreate.SAVED, comment.model_copy(deep=True))
 
     def save_comment(
         self,

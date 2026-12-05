@@ -84,7 +84,7 @@ classDiagram
         +assessments(reviewId) List~SectionAssessment~
         +save_assessment(assessment, event, expectedVersion) bool
         +comments(reviewId) List~ReviewComment~
-        +create_comment(draft, makeEvent) ReviewComment
+        +create_comment(draft, makeEvent, openStatus, matches?) CommentCreated
         +save_comment(comment, event, expectedVersion) bool
     }
     class SectionAssessment { <<new>> }
@@ -112,7 +112,7 @@ Backend, under `backend/`:
 - `app/ass/criteria.py` (new): `ChecklistCriteria`. Reads each Platform tab's Checklist Item names from the template opened by `TemplateStore` (see Key decisions for the lookup).
 - `app/ass/models.py` (new): `SectionAssessment`, `FileAssessment`, `ComplianceAnswer` (`Y`, `N`, `N/A`), `SectionResult` (`pass`, `fail`, `needs follow-up`, `deferred`), `ReviewComment`, `ResolutionStatus` (`open`, `concurred`, `disputed`), `AuthorPosition` (`concur`, `dispute`), and the response models.
 - `app/ass/identity.py` (new): the server-configured synthetic Reviewer identity, used until the Identity component supplies the authenticated principal.
-- `app/rev/repository.py` (reused, extended): assessment and Review Comment storage beside the packages, with `save_assessment`, `create_comment`, and `save_comment` inserting the record and its Audit Event under the existing lock and refusing a stale version.
+- `app/rev/repository.py` (reused, extended): assessment and Review Comment storage beside the packages, with `save_assessment`, `create_comment`, and `save_comment` inserting the record and its Audit Event under the existing lock and refusing a stale version; `create_comment` also numbers the finding and runs the 3a duplicate check in that lock hold.
 - `app/rev/models.py` (reused, extended): `ReviewPackage`, `AuditEvent`. `ReviewPackageStatus` gains "Notified", spelled as `UC-NOT-notify-reviewers` spells it. Nothing in this area moves a package into it; that transition stays with `UC-NOT-notify-reviewers`.
 - `app/rev/fixtures.py` and `app/rev/router.py` (reused, extended): seed one more Synthetic Data Review Package at startup, already "Notified", with Diffs on two Platforms, a Review Checklist with those two tabs, and a preselected Jenkins Build. It is the only way to reach assessment in the browser until `UC-NOT-notify-reviewers` is built (see Key decisions).
 - `app/rev/clock.py` (reused): the replaceable UTC clock for `updated_at_utc`, `created_at_utc`, and Audit Events.
@@ -208,12 +208,14 @@ sequenceDiagram
     Rv->>P: enter description and references (step 3)
     P->>API: POST /review-packages/{id}/findings (step 3)
     API->>F: create(id, reviewer, request) (step 4)
-    F->>DB: get(id), must be "Notified", and comments(id) (PRE-1)
+    F->>DB: get(id), must be "Notified" (PRE-1)
     alt not "Notified"
         F-->>P: 409 REVIEW_NOT_OPEN_FOR_ASSESSMENT (PRE-1)
     else invalid references or empty description
         F-->>P: 422 FINDING_INVALID (steps 2-3)
-    else an open finding matches and confirm_new is not set (3a)
+    else create_comment, under the lock: not "Notified" any more
+        F-->>P: 409 REVIEW_NOT_OPEN_FOR_ASSESSMENT (PRE-1)
+    else create_comment, under the lock: an open finding matches and confirm_new is not set (3a)
         F-->>P: 409 FINDING_POSSIBLE_DUPLICATE listing the matches (step 3a1)
         alt Reviewer merges into the existing finding
             Rv->>P: edit the existing finding (step 3a2)
@@ -344,7 +346,8 @@ _[Only the decisions a reader could not recover from the code. **Each one names 
 - Saving replaces the Reviewer's whole assessment for that section; a file absent from `files` has no answers.
 - `line` is a string as the Reviewer typed it (for example `42` or `40-48`), trimmed; it is not checked against the Diff.
 - A finding's `checklist_item` and `file_path` are checked against the section's tab, exactly as the grid's are.
-- Finding ids are `F-1`, `F-2`, … in creation order within a review, never reused. The repository's `create_comment` chooses the number in the same lock hold as the insert, so two findings recorded at once never share an id, and a new finding is never answered with `FINDING_STALE`; `save_comment` is for edits and Author Responses only.
+- Finding ids are `F-1`, `F-2`, … in creation order within a review, never reused. The repository's `create_comment` chooses the number in the same lock hold as the insert, so two findings recorded at once never share an id, and a new finding is never answered with `FINDING_STALE`; `save_comment` is for edits and Author Responses only. `create_comment` also re-checks PRE-1 and runs the 3a duplicate check in that same lock hold, returning saved (with the numbered finding), not open, or duplicate (with the matching ids), so two identical findings sent at once cannot both be saved.
+- An edit checks a `checklist_item` against the template only when it differs from the stored one, so an edit of the wording needs no template even when the page sends every field. The page sends only the fields that changed. A merge from the 3a prompt keeps both lines (`40-48, 120`), not just the existing finding's.
 - The Reviewer may edit their own assessment and findings while the package is "Notified"; re-opened reviews are not designed.
 - "Notified" is matched exactly, the spelling `UC-NOT-notify-reviewers` uses; every other status is not open.
 - Until sign-in lands, any identity counts as assigned; tests use a test-only identity override for the second Reviewer and the Author. In local mode the page shows both the Reviewer's and the Author's forms.

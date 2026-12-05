@@ -4,12 +4,14 @@ import { messageFor } from "../errors";
 import {
   afterFindingError,
   editFinding,
+  editRequest,
   type Finding,
   findingLocation,
   findingMessages,
   findingReferences,
   listFindings,
   mergedDescription,
+  mergedLine,
   needsFollowUp,
   needsTraceableEvidence,
   possibleDuplicates,
@@ -105,7 +107,44 @@ describe("finding helpers", () => {
       "Resets twice.\n\nAlso leaks.",
     );
     expect(mergedDescription("Resets twice.", "  ")).toBe("Resets twice.");
-    expect(mergedDescription("Resets twice.", "twice")).toBe("Resets twice.");
+    expect(mergedDescription("Resets twice.", " Resets twice. ")).toBe(
+      "Resets twice.",
+    );
+    expect(
+      mergedDescription("Resets twice.\n\nAlso leaks.", "Also leaks."),
+    ).toBe("Resets twice.\n\nAlso leaks.");
+  });
+
+  it("keeps new wording that only appears inside the existing text (3a2)", () => {
+    expect(mergedDescription("Timer leaks memory on reset.", "leaks")).toBe(
+      "Timer leaks memory on reset.\n\nleaks",
+    );
+  });
+
+  it("keeps the new line when merging (3a2)", () => {
+    expect(mergedLine("40-48", " 120 ")).toBe("40-48, 120");
+    expect(mergedLine("40-48", "")).toBe("40-48");
+    expect(mergedLine("40-48, 120", "120")).toBe("40-48, 120");
+    expect(mergedLine(null, "120")).toBe("120");
+    expect(mergedLine(null, "")).toBe("");
+  });
+
+  it("sends only the changed fields in an edit, so an unchanged item is left out", () => {
+    const stored = finding({ version: 3 });
+    expect(
+      editRequest(
+        stored,
+        "Reworded.",
+        findingReferences("Traces to ticket", A, "40-48"),
+      ),
+    ).toEqual({ version: 3, description: "Reworded." });
+    expect(
+      editRequest(
+        stored,
+        ` ${stored.description} `,
+        findingReferences("", B, ""),
+      ),
+    ).toEqual({ version: 3, checklist_item: null, file_path: B, line: null });
   });
 
   it("shows where a finding points", () => {

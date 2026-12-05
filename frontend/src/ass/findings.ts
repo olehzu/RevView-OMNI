@@ -43,8 +43,9 @@ export interface RecordFindingRequest extends FindingReferences {
   confirm_new: boolean;
 }
 
-export interface EditFindingRequest extends FindingReferences {
-  description: string;
+/** Only the fields sent change; `null` clears an optional one. */
+export interface EditFindingRequest extends Partial<FindingReferences> {
+  description?: string;
   version: number;
 }
 
@@ -199,12 +200,60 @@ export function possibleDuplicates(
   );
 }
 
-/** 3a2: the existing wording, then the new, for the Reviewer to confirm or edit. */
+/**
+ * The PATCH body for an edit: the version and only the fields that differ from
+ * the stored finding, so an edit of the wording sends no Checklist Item and
+ * needs no template.
+ */
+export function editRequest(
+  editing: Finding,
+  description: string,
+  refs: FindingReferences,
+): EditFindingRequest {
+  const body: EditFindingRequest = { version: editing.version };
+  if (description.trim() !== editing.description) {
+    body.description = description;
+  }
+  for (const key of ["checklist_item", "file_path", "line"] as const) {
+    if (refs[key] !== editing[key]) {
+      body[key] = refs[key];
+    }
+  }
+  return body;
+}
+
+function paragraphs(text: string): string[] {
+  return text
+    .split(/\n\s*\n/)
+    .map((p) => p.trim())
+    .filter((p) => p !== "");
+}
+
+/**
+ * 3a2: the existing wording, then the new, for the Reviewer to confirm or edit.
+ * The new text is left out only when it repeats the existing text or one of its
+ * paragraphs, never because it appears inside them.
+ */
 export function mergedDescription(existing: string, added: string): string {
   const extra = added.trim();
-  return extra === "" || existing.includes(extra)
+  if (extra === "" || extra === existing.trim()) {
+    return existing;
+  }
+  return paragraphs(existing).includes(extra)
     ? existing
     : `${existing}\n\n${extra}`;
+}
+
+/** 3a2: both lines, so a merge keeps the new finding's location. */
+export function mergedLine(existing: string | null, added: string): string {
+  const extra = added.trim();
+  if (existing === null || existing.trim() === "") {
+    return extra;
+  }
+  const parts = existing.split(",").map((p) => p.trim());
+  return extra === "" || parts.includes(extra)
+    ? existing
+    : `${existing}, ${extra}`;
 }
 
 /** Where a finding points, for example `scheduler.c:40-48`, or `no file`. */

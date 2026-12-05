@@ -31,7 +31,11 @@ from app.rev.models import (
     ReviewPackage,
     ReviewPackageStatus,
 )
-from app.rev.repository import CommentSave, ReviewPackageRepository
+from app.rev.repository import (
+    CommentCreate,
+    CommentSave,
+    ReviewPackageRepository,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -131,18 +135,17 @@ class FindingService:
         text = _required(description, "A finding needs a description.")
         checked = self._references(tab, references)
 
-        if not confirm_new:
-            # 3a1: an open finding in the same section with the same file and item.
-            matches = [
+        def matches(stored: list[ReviewComment]) -> list[str]:
+            """3a1: an open finding in the same section with the same file and item.
+            Runs under the repository lock, so it reads and never changes ``stored``."""
+            return [
                 c.finding_id
-                for c in self._repository.comments(review_id)
+                for c in sorted(stored, key=lambda c: c.number)
                 if c.platform == tab.platform
                 and c.resolution_status == ResolutionStatus.OPEN
                 and c.file_path == checked.file_path
                 and c.checklist_item == checked.checklist_item
             ]
-            if matches:
-                raise FindingPossibleDuplicate(tab.platform.value, matches)
 
         now = self._now()
         draft = ReviewComment(
@@ -161,13 +164,19 @@ class FindingService:
             created_at_utc=now,
             updated_at_utc=now,
         )
-        saved = self._repository.create_comment(
-            draft, lambda c: _event(c, reviewer, RECORDED, now), _OPEN_STATUS
+        created = self._repository.create_comment(
+            draft,
+            lambda c: _event(c, reviewer, RECORDED, now),
+            _OPEN_STATUS,
+            None if confirm_new else matches,
         )
-        if saved is None:
+        if created.outcome == CommentCreate.NOT_OPEN:
             # PRE-1 again, under the lock: the package left "Notified" since it was read.
             raise ReviewNotOpenForAssessment(self._package(review_id).status)
-        return saved
+        if created.outcome == CommentCreate.DUPLICATE:
+            raise FindingPossibleDuplicate(tab.platform.value, created.duplicates)
+        assert created.comment is not None
+        return created.comment
 
     # 3a2: the Reviewer edits or merges into an open finding.
 
@@ -185,7 +194,7 @@ class FindingService:
         except AppError as exc:
             _log(review_id, None, finding_id, "refused", exc.code)
             raise
-        _log(review_id, comment.platform, finding_id, "edited", None)
+        _log(review_id, comment.platform.value, finding_id, "edited", None)
         return finding_data(comment)
 
     def _edit(
@@ -214,7 +223,10 @@ class FindingService:
             file_path=changes.get("file_path", current.file_path),
             line=changes.get("line", current.line),
         )
-        checked = self._references(tab, merged, check_item="checklist_item" in changes)
+        # The item is checked only when the edit changes it, so an edit of the wording
+        # needs no template even when the page sends the stored item back.
+        item_changed = _text(merged.checklist_item) != current.checklist_item
+        checked = self._references(tab, merged, check_item=item_changed)
         now = self._now()
         edited = current.model_copy(
             update={
@@ -247,7 +259,13 @@ class FindingService:
         except AppError as exc:
             _log(review_id, None, finding_id, "refused", exc.code)
             raise
-        _log(review_id, comment.platform, finding_id, comment.resolution_status, None)
+        _log(
+            review_id,
+            comment.platform.value,
+            finding_id,
+            comment.resolution_status.value,
+            None,
+        )
         return finding_data(comment)
 
     def _respond(

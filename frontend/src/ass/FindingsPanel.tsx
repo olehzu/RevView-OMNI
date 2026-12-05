@@ -6,12 +6,14 @@ import {
   afterFindingError,
   type AuthorPosition,
   editFinding,
+  editRequest,
   type Finding,
   findingLocation,
   findingMessages,
   findingReferences,
   listFindings,
   mergedDescription,
+  mergedLine,
   needsFollowUp,
   needsTraceableEvidence,
   possibleDuplicates,
@@ -107,7 +109,15 @@ function FindingsPanel({
   }
 
   /** Handles a refused change; returns the error to show, if any. */
-  async function refused(error: ApiError, latest?: () => Promise<void>) {
+  /**
+   * Handles a refused change. `fromForm` says the finding form sent it, so a
+   * reload may clear that form; an Author Response never clears it.
+   */
+  async function refused(
+    error: ApiError,
+    fromForm: boolean,
+    latest?: () => Promise<void>,
+  ) {
     const message = shown(error, reviewId);
     switch (afterFindingError(error.code)) {
       case "reload-sections":
@@ -116,7 +126,9 @@ function FindingsPanel({
         return;
       case "reload-findings":
         await load();
-        setForm(EMPTY);
+        if (fromForm) {
+          setForm(EMPTY);
+        }
         break;
       case "offer-reload":
         setOfferReload(true);
@@ -158,29 +170,33 @@ function FindingsPanel({
         );
       } else {
         setDuplicates([]);
-        await refused(outcome.error, async () => {
+        await refused(outcome.error, true, async () => {
           const latest = await load();
           setDuplicates(possibleDuplicates(latest ?? findings, platform, refs));
         });
       }
     } else {
-      const outcome = await editFinding(reviewId, form.editing.finding_id, {
-        description: form.description,
-        ...refs,
-        version: form.editing.version,
-      });
+      const outcome = await editFinding(
+        reviewId,
+        form.editing.finding_id,
+        editRequest(form.editing, form.description, refs),
+      );
       if (outcome.ok) {
         setForm(EMPTY);
         await load();
         setNotice(`Finding ${outcome.data.finding_id} saved.`);
       } else {
-        await refused(outcome.error);
+        await refused(outcome.error, true);
       }
     }
     setBusy(false);
   }
 
   /** Edit an open finding; from the 3a prompt, its wording is merged with the new. */
+  /**
+   * Edit an open finding. From the 3a prompt it is a merge: the existing wording
+   * and line, then the new ones, shown in the form for the Reviewer to confirm.
+   */
   function edit(finding: Finding, merging: boolean) {
     setErrors([]);
     setNotice(null);
@@ -189,7 +205,9 @@ function FindingsPanel({
       editing: finding,
       checklistItem: finding.checklist_item ?? "",
       filePath: finding.file_path ?? "",
-      line: finding.line ?? "",
+      line: merging
+        ? mergedLine(finding.line, form.line)
+        : (finding.line ?? ""),
       description: merging
         ? mergedDescription(finding.description, form.description)
         : finding.description,
@@ -220,7 +238,7 @@ function FindingsPanel({
         `Response to ${finding.finding_id} saved: ${outcome.data.resolution_status}.`,
       );
     } else {
-      await refused(outcome.error);
+      await refused(outcome.error, false);
     }
     setBusy(false);
   }
