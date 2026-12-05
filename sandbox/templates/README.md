@@ -1,6 +1,6 @@
 # Export templates (sandbox)
 
-Synthetic look-alike Review Checklist (Excel) and Review Record (Word) templates for the export to SVN ([design/cls.md](../../docs/design/cls.md)). They contain only the labels and headings the export fills, and no wording from the client's templates, which are confidential and never enter this repository.
+Synthetic look-alike Review Checklist (Excel) and Review Record (Word) templates for the export to SVN ([design/cls.md](../../docs/design/cls.md)). They have the client's structure (tabs, merged headers, the Compliance Check group, the Y/N/N/A dropdown, formatting, and the record's sections), but all text is the team's own wording and every name is a stand-in. The client's templates are confidential and never enter this repository.
 
 ## Create them
 

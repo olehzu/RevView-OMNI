@@ -17,7 +17,9 @@ from typing import Any
 
 import docx
 import pytest
+from docx.document import Document as DocxDocument
 from docx.shared import Inches
+from docx.table import Table, _Row
 from fastapi.testclient import TestClient
 from openpyxl import Workbook, load_workbook
 
@@ -131,17 +133,40 @@ def world(template_source: Path, tmp_path: Path) -> Iterator[World]:
 
 
 def _sheet_rows(workbook: Workbook, platform: str) -> list[list[Any]]:
-    sheet = workbook[f"Review Data - {platform}"]
+    sheet = workbook[f"Review Data - {platform.capitalize()}"]
     return [list(r) for r in sheet.iter_rows(min_row=7, values_only=True)]
 
 
-def _record_fields(content: bytes) -> dict[str, str]:
-    document = docx.Document(BytesIO(content))
-    return {
-        row.cells[0].text: row.cells[1].text
+JIRA_FIELD = "Jira Linked PR/CR Issue"
+CHECKLIST_FIELD = "Checklist Used"
+SVN_FIELD = "SVN Link to Completed Review Package"
+
+
+def _record(source: bytes | Path) -> DocxDocument:
+    return docx.Document(BytesIO(source) if isinstance(source, bytes) else str(source))
+
+
+def _field_row(document: DocxDocument, label: str) -> tuple[Table, _Row]:
+    """The one table row whose first cell reads ``label``."""
+    found = [
+        (table, row)
         for table in document.tables
         for row in table.rows
-    }
+        if row.cells[0].text.strip() == label  # a merge joins paragraphs with "\n"
+    ]
+    assert len(found) == 1, label
+    return found[0]
+
+
+def _field_value(content: bytes, label: str) -> str:
+    return _field_row(_record(content), label)[1].cells[1].text
+
+
+def _table_texts(document: DocxDocument) -> list[list[list[str]]]:
+    return [
+        [[cell.text for cell in row.cells] for row in table.rows]
+        for table in document.tables
+    ]
 
 
 def _committed_checklist(w: World) -> Workbook:
@@ -228,7 +253,7 @@ def test_checklist_fills_b1_with_each_touched_branch_root_and_b3_with_the_build(
     world: World,
 ):
     world.export()
-    alpha = _committed_checklist(world)["Review Data - alpha"]
+    alpha = _committed_checklist(world)["Review Data - Alpha"]
 
     assert alpha["B1"].value == (
         f"{LINK_BASE}/code/alpha/branches/SYN-1-timer-fix\n"
@@ -243,7 +268,7 @@ def test_an_untouched_platforms_tab_is_kept_with_no_rows_and_blank_b1_b3(
     world.export()
     workbook = _committed_checklist(world)
 
-    beta = workbook["Review Data - beta"]
+    beta = workbook["Review Data - Beta"]
     assert beta["B1"].value is None and beta["B3"].value is None
     assert beta["A5"].value == "Filename"
     assert all(all(v is None for v in row) for row in _sheet_rows(workbook, "beta"))
@@ -279,36 +304,83 @@ def test_a_blank_last_author_stays_blank(world: World):
     assert shared[0][0] == "timer.py" and shared[0][4] is None
 
 
+def _layout(sheet: Any) -> dict[str, Any]:
+    """What the template fixes and the export must keep: merges, validations, header
+    styles, column widths, and frozen panes."""
+    return {
+        "merged": sorted(str(r) for r in sheet.merged_cells.ranges),
+        "validations": sorted(
+            (str(v.sqref), v.type, v.formula1, v.allow_blank)
+            for v in sheet.data_validations.dataValidation
+        ),
+        "header": [
+            (c.coordinate, c.value, c.font.b, c.fill.fgColor.rgb, c.alignment.wrap_text)
+            for row in sheet["A5:W6"]
+            for c in row
+        ],
+        "labels": [(c.coordinate, c.value, c.font.b) for c in sheet["A"][:3]],
+        "widths": {k: d.width for k, d in sheet.column_dimensions.items()},
+        "freeze": sheet.freeze_panes,
+    }
+
+
+def test_the_checklist_keeps_the_templates_merges_validation_and_formatting(
+    world: World,
+):
+    template = load_workbook(world.checklist)
+
+    world.export()
+
+    exported = _committed_checklist(world)
+    assert exported.sheetnames == template.sheetnames
+    for name in template.sheetnames:
+        assert _layout(exported[name]) == _layout(template[name]), name
+    # The overview tab is not touched at all.
+    overview = "Fields and Checks"
+    assert [[c.value for c in row] for row in exported[overview].iter_rows()] == [
+        [c.value for c in row] for row in template[overview].iter_rows()
+    ]
+    # And the layout is the client's structure, not an empty one.
+    alpha = exported["Review Data - Alpha"]
+    assert "H5:Q5" in _layout(alpha)["merged"]
+    assert ("H7:Q500", "list", '"Y,N,N/A"', True) in _layout(alpha)["validations"]
+    assert alpha.freeze_panes == "B7"
+
+
 # Step 3, record content.
 
 
 def test_record_fills_the_three_fields_and_leaves_every_other_unchanged(
     world: World,
 ):
-    document = docx.Document(str(world.record))
-    table = document.tables[0]
-    extra = table.add_row()
-    extra.cells[0].text = "Synthetic other field"
-    extra.cells[1].text = "kept as the template has it"
-    document.add_paragraph("Synthetic closing text")
-    document.save(str(world.record))
+    template = _record(world.record)
 
     world.export()
 
     content = world.commit().files[RECORD_FILE]
-    assert _record_fields(content) == {
-        "Jira Linked PR/CR Issue": TICKET,
-        "Checklist Used": CHECKLIST_FILE,
-        "SVN Link to Completed Review Package": f"{LINK_BASE}/reviews/{TICKET}",
-        "Synthetic other field": "kept as the template has it",
-    }
-    paragraphs = [p.text for p in docx.Document(BytesIO(content)).paragraphs]
-    assert paragraphs == ["Review Record", "Synthetic closing text"]
+    assert _field_value(content, JIRA_FIELD) == TICKET
+    assert _field_value(content, CHECKLIST_FIELD) == CHECKLIST_FILE
+    assert _field_value(content, SVN_FIELD) == f"{LINK_BASE}/reviews/{TICKET}"
+    filled = _record(content)
+    # Every other cell, every paragraph, and every style is as the template has it.
+    expected = _table_texts(template)
+    for t, table in enumerate(expected):
+        for row in table:
+            if row[0] in (JIRA_FIELD, CHECKLIST_FIELD, SVN_FIELD):
+                row[1] = _field_value(content, row[0])
+        expected[t] = table
+    assert _table_texts(filled) == expected
+    assert [(p.text, p.style.name if p.style else None) for p in filled.paragraphs] == [
+        (p.text, p.style.name if p.style else None) for p in template.paragraphs
+    ]
+    assert [t.style.name if t.style else None for t in filled.tables] == [
+        t.style.name if t.style else None for t in template.tables
+    ]
 
 
 def test_record_value_skips_the_label_cell_when_it_is_merged(world: World):
-    document = docx.Document(str(world.record))
-    table = document.tables[0]
+    document = _record(world.record)
+    table, _ = _field_row(document, JIRA_FIELD)
     table.add_column(Inches(1))
     for row in table.rows:
         row.cells[0].merge(row.cells[1])
@@ -316,8 +388,8 @@ def test_record_value_skips_the_label_cell_when_it_is_merged(world: World):
 
     world.export()
 
-    filled = docx.Document(BytesIO(world.commit().files[RECORD_FILE])).tables[0]
-    assert filled.rows[0].cells[2].text == TICKET
+    _, row = _field_row(_record(world.commit().files[RECORD_FILE]), JIRA_FIELD)
+    assert row.cells[2].text == TICKET
 
 
 # Step 3, file names.
@@ -417,8 +489,8 @@ def _edit_checklist(world: World, change: Any) -> None:
 @pytest.mark.parametrize(
     "change",
     [
-        lambda wb: wb.remove(wb["Review Data - beta"]),
-        lambda wb: wb.copy_worksheet(wb["Review Data - alpha"]).__setattr__(
+        lambda wb: wb.remove(wb["Review Data - Beta"]),
+        lambda wb: wb.copy_worksheet(wb["Review Data - Alpha"]).__setattr__(
             "title", "Copy - alpha"
         ),
     ],
@@ -436,7 +508,7 @@ def test_a_checklist_without_exactly_one_tab_per_platform_is_unavailable(
 def test_tab_names_match_by_their_platform_suffix_ignoring_case(world: World):
     _edit_checklist(
         world,
-        lambda wb: setattr(wb["Review Data - alpha"], "title", "Data Review - ALPHA"),
+        lambda wb: setattr(wb["Review Data - Alpha"], "title", "Data Review - ALPHA"),
     )
 
     assert world.export().status_code == 200
@@ -550,12 +622,16 @@ def test_checklist_labels_moved_to_other_rows_still_fill_the_right_cells(
     world: World,
 ):
     _edit_checklist(
-        world, lambda wb: [wb[f"Review Data - {p}"].insert_rows(1, 2) for p in Platform]
+        world,
+        lambda wb: [
+            wb[f"Review Data - {p.value.capitalize()}"].insert_rows(1, 2)
+            for p in Platform
+        ],
     )
 
     world.export()
 
-    alpha = _committed_checklist(world)["Review Data - alpha"]
+    alpha = _committed_checklist(world)["Review Data - Alpha"]
     assert alpha["A3"].value == "SVN Repository:"
     assert alpha["B3"].value.startswith(f"{LINK_BASE}/code/alpha/")
     assert alpha["B5"].value == "#57 SYN-1 timer fix (SUCCESS)"
@@ -566,11 +642,11 @@ def test_checklist_labels_moved_to_other_rows_still_fill_the_right_cells(
 @pytest.mark.parametrize(
     "change",
     [
-        lambda wb: setattr(wb["Review Data - beta"]["A3"], "value", None),
+        lambda wb: setattr(wb["Review Data - Beta"]["A3"], "value", None),
         lambda wb: setattr(
-            wb["Review Data - beta"]["A4"], "value", "  svn repository: "
+            wb["Review Data - Beta"]["A4"], "value", "  svn repository: "
         ),
-        lambda wb: setattr(wb["Review Data - alpha"]["A5"], "value", "File"),
+        lambda wb: setattr(wb["Review Data - Alpha"]["A5"], "value", "File"),
     ],
     ids=["missing", "repeated", "no header row"],
 )
@@ -584,29 +660,27 @@ def test_a_checklist_label_missing_or_repeated_is_unavailable(
 
 
 def test_record_field_moved_to_another_row_still_fills(world: World):
-    document = docx.Document(str(world.record))
-    table = document.tables[0]
-    row = table.rows[0]._tr
-    table._tbl.remove(row)
-    table._tbl.append(row)  # "Jira Linked PR/CR Issue" is now the last row
+    document = _record(world.record)
+    table, row = _field_row(document, JIRA_FIELD)
+    table.rows[0]._tr.addprevious(row._tr)  # now the table's first row
     document.save(str(world.record))
 
     world.export()
 
-    assert (
-        _record_fields(world.commit().files[RECORD_FILE])["Jira Linked PR/CR Issue"]
-        == TICKET
-    )
+    filled = _record(world.commit().files[RECORD_FILE])
+    table, row = _field_row(filled, JIRA_FIELD)
+    assert table.rows[0].cells[0].text == JIRA_FIELD
+    assert row.cells[1].text == TICKET
 
 
 @pytest.mark.parametrize("repeat", [False, True], ids=["missing", "repeated"])
 def test_a_record_field_missing_or_repeated_is_unavailable(world: World, repeat: bool):
-    document = docx.Document(str(world.record))
-    table = document.tables[0]
+    document = _record(world.record)
     if repeat:
-        table.add_row().cells[0].text = " checklist used "
+        dates, _ = _field_row(document, "Date opened")
+        dates.add_row().cells[0].text = " checklist used "
     else:
-        table.rows[1].cells[0].text = "Something else"
+        _field_row(document, CHECKLIST_FIELD)[1].cells[0].text = "Something else"
     document.save(str(world.record))
 
     _unavailable(world.export(), "Review Record template")
