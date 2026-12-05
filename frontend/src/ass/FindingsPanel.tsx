@@ -337,21 +337,23 @@ function FindingsPanel({
                   </button>
                 )}
                 {editable && (
-                  <fieldset disabled={busy}>
+                  <fieldset className="finding-form" disabled={busy}>
                     <legend>Author Response to {f.finding_id}</legend>
-                    {(["concur", "dispute"] as const).map((p) => (
-                      <label key={p}>
-                        <input
-                          type="radio"
-                          name={`position-${f.finding_id}`}
-                          checked={response.position === p}
-                          onChange={() =>
-                            respondWith(f.finding_id, { position: p })
-                          }
-                        />{" "}
-                        {p}
-                      </label>
-                    ))}
+                    <div className="choices">
+                      {(["concur", "dispute"] as const).map((p) => (
+                        <label key={p}>
+                          <input
+                            type="radio"
+                            name={`position-${f.finding_id}`}
+                            checked={response.position === p}
+                            onChange={() =>
+                              respondWith(f.finding_id, { position: p })
+                            }
+                          />
+                          {p}
+                        </label>
+                      ))}
+                    </div>
                     <label>
                       Response
                       <textarea
@@ -377,7 +379,7 @@ function FindingsPanel({
       )}
 
       {editable && (
-        <fieldset disabled={busy}>
+        <fieldset className="finding-form" disabled={busy}>
           <legend>
             {form.editing === null
               ? "Record finding"
@@ -433,14 +435,16 @@ function FindingsPanel({
           {needsTraceableEvidence(refs) && (
             <p className="alert">{TRACEABLE_EVIDENCE_PROMPT}</p>
           )}
-          <button type="button" onClick={() => void save(false)}>
-            {form.editing === null ? "Record finding" : "Save changes"}
-          </button>
-          {form.editing !== null && (
-            <button type="button" onClick={() => setForm(EMPTY)}>
-              Cancel
+          <div className="choices">
+            <button type="button" onClick={() => void save(false)}>
+              {form.editing === null ? "Record finding" : "Save changes"}
             </button>
-          )}
+            {form.editing !== null && (
+              <button type="button" onClick={() => setForm(EMPTY)}>
+                Cancel
+              </button>
+            )}
+          </div>
         </fieldset>
       )}
     </section>
