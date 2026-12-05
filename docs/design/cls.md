@@ -98,6 +98,7 @@ classDiagram
 Backend, under `backend/`:
 
 - `app/cls/export.py` (new): `ExportService`. Checks eligibility (2a), loads the templates (2b), checks the required data (3a), fills both documents and names the Diff files (3), commits them (4), and returns the result (5). Logs one line per export: review id, Jira Ticket key, folder, outcome code, and Revision on success. It never logs file contents, diff text, template paths, or credentials (section 8.2.7).
+- `app/cls/errors.py` (new): the export's error codes, shared by the service, the template store, and the writers (added during the build).
 - `app/cls/checklist.py` (new): `ChecklistWriter`, which fills the Review Checklist per the Field mapping below.
 - `app/cls/record.py` (new): `RecordWriter`, which fills the Review Record per the Field mapping below.
 - `app/cls/templates.py` (new): `TemplateStore`, which opens the two templates from their configured paths for each export. A missing path, missing file, or unreadable file raises the 2b error naming which template.
@@ -204,7 +205,7 @@ The Caller column describes permissions when `SEC-authenticated-access` lands. U
 }
 ```
 
-- 3a's checks are the use case's: a Jira Ticket key, at least one Diff, and a Changed File in every Diff. The export also refuses a package whose `missing` list is not empty: a Changed File without a Revision (rev.md, 2a1) is never exported with column D blank. Blank Reviewer fields never block (3a4). A "Materials assembled" package passes all of these by construction, because 2a1 keeps a package "In preparation"; the checks stay because the API is the authority (section 8.2.5).
+- 3a's checks are the use case's: a Jira Ticket key, at least one Diff, and a Changed File in every Diff. A valid Jira Ticket key is one safe SVN path segment: not empty, not `.` or `..`, and with no `/`, `\`, `@` (SVN's peg-revision marker), whitespace, or control character, so the commit stays inside `reviews/<ticket>` (`SI-svn-write`; decided by Oleh Zubariev on 2026-12-04, changed during the build). The export also refuses a package with no SVN Branch or no preselected Jenkins Build, which B1 and B3 need (changed during the build). The export also refuses a package whose `missing` list is not empty: a Changed File without a Revision (rev.md, 2a1) is never exported with column D blank. Blank Reviewer fields never block (3a4). A "Materials assembled" package passes all of these by construction, because 2a1 keeps a package "In preparation"; the checks stay because the API is the authority (section 8.2.5).
 - The SVN commit message is `Export review <reviewId> for <ticket>`. It carries no personal data; the commit's SVN author is the Application's SVN account.
 
 ### Error messages
