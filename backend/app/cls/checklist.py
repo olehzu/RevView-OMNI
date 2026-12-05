@@ -62,6 +62,14 @@ def _row(sheet: Worksheet, label: str, platform: Platform) -> int:
     return int(rows[0])
 
 
+def preselected_build_text(package: ReviewPackage) -> str:
+    """The preselected Jenkins Build as ``#<number> <name> (<result>)``."""
+    build = next(
+        b for b in package.jenkins_builds if b.build_number == package.preselected_build
+    )
+    return f"#{build.build_number} {build.name} ({build.result})"
+
+
 class ChecklistWriter:
     def __init__(self, repository_link: Callable[[str], str]) -> None:
         self._link = repository_link
@@ -91,14 +99,7 @@ class ChecklistWriter:
             for c in categories
         )
         # B3: the preselected Jenkins Build.
-        build = next(
-            b
-            for b in package.jenkins_builds
-            if b.build_number == package.preselected_build
-        )
-        sheet.cell(
-            build_row, VALUE
-        ).value = f"#{build.build_number} {build.name} ({build.result})"
+        sheet.cell(build_row, VALUE).value = preselected_build_text(package)
 
         # One row per Changed File of this Platform's Diffs, in path order, so the
         # checklist lists exactly the Diffs' files (BR-diff-checklist-match).

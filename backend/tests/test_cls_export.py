@@ -11,6 +11,7 @@ import subprocess
 import sys
 from collections.abc import Iterator
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -32,6 +33,7 @@ from app.main import app
 from app.rev import fixtures
 from app.rev.assembly import AssemblyService
 from app.rev.models import (
+    JiraTicketContext,
     MissingMaterial,
     Platform,
     ReviewPackage,
@@ -140,6 +142,19 @@ def _sheet_rows(workbook: Workbook, platform: str) -> list[list[Any]]:
 JIRA_FIELD = "Jira Linked PR/CR Issue"
 CHECKLIST_FIELD = "Checklist Used"
 SVN_FIELD = "SVN Link to Completed Review Package"
+ITEM_FIELD = "Item under review"
+DATE_FIELD = "Date opened"
+AUTHOR_FIELD = "Author"  # the Participants row; its value is the Name column
+INPUTS_FIELD = "Supporting inputs"
+FILLED = (
+    JIRA_FIELD,
+    CHECKLIST_FIELD,
+    SVN_FIELD,
+    ITEM_FIELD,
+    DATE_FIELD,
+    AUTHOR_FIELD,
+    INPUTS_FIELD,
+)
 
 
 def _record(source: bytes | Path) -> DocxDocument:
@@ -366,7 +381,7 @@ def test_record_fills_the_three_fields_and_leaves_every_other_unchanged(
     expected = _table_texts(template)
     for t, table in enumerate(expected):
         for row in table:
-            if row[0] in (JIRA_FIELD, CHECKLIST_FIELD, SVN_FIELD):
+            if row[0] in FILLED:
                 row[1] = _field_value(content, row[0])
         expected[t] = table
     assert _table_texts(filled) == expected
@@ -376,6 +391,80 @@ def test_record_fills_the_three_fields_and_leaves_every_other_unchanged(
     assert [t.style.name if t.style else None for t in filled.tables] == [
         t.style.name if t.style else None for t in template.tables
     ]
+
+
+def _with_creation_context(world: World, created_at: datetime) -> None:
+    world.store(
+        created_at=created_at,
+        author_identity="Synthetic Author",
+        jira_ticket=JiraTicketContext(
+            key=TICKET,
+            title="Synthetic timer fix",
+            status="In Progress",
+            owner="Synthetic Owner A",
+            assignee="Synthetic Assignee A",
+            priority="High",
+            platforms=[Platform.SHARED, Platform.ALPHA],
+            updated_at=datetime(2026, 12, 1, 16, 20, tzinfo=UTC),
+            description="Synthetic description.",
+        ),
+    )
+
+
+def test_record_fills_the_four_fields_from_the_package(world: World):
+    _with_creation_context(world, datetime(2026, 12, 2, 20, 0, tzinfo=UTC))
+
+    data = world.export().json()["data"]
+
+    content = world.commit().files[RECORD_FILE]
+    assert _field_value(content, ITEM_FIELD) == (
+        f"{TICKET}: Synthetic timer fix (branch SYN-1-timer-fix)"
+    )
+    assert _field_value(content, DATE_FIELD) == "2026-12-02"
+    assert _field_value(content, AUTHOR_FIELD) == "Synthetic Author"
+    assert _field_value(content, INPUTS_FIELD).split("\n") == [
+        *data["files"][2:],  # the committed Diff file names
+        "#57 SYN-1 timer fix (SUCCESS)",
+    ]
+
+
+def test_date_opened_is_the_central_date_so_03_00_utc_is_the_day_before(
+    world: World,
+):
+    """Section 8.2.2: 03:00 UTC on 3 December is 21:00 CST on 2 December."""
+    _with_creation_context(world, datetime(2026, 12, 3, 3, 0, tzinfo=UTC))
+
+    world.export()
+
+    assert _field_value(world.commit().files[RECORD_FILE], DATE_FIELD) == "2026-12-02"
+
+
+def test_a_seeded_package_leaves_what_it_does_not_hold_blank(world: World):
+    """No creation time, Jira Ticket context, or author: blank, never a substitute
+    such as the export date."""
+    package = world.package()
+    assert package.created_at is None and package.jira_ticket is None
+
+    world.export()
+
+    content = world.commit().files[RECORD_FILE]
+    assert _field_value(content, DATE_FIELD) == ""
+    assert _field_value(content, ITEM_FIELD) == ""
+    assert _field_value(content, AUTHOR_FIELD) == ""
+    assert _field_value(content, JIRA_FIELD) == TICKET
+
+
+@pytest.mark.parametrize("label", [ITEM_FIELD, DATE_FIELD, AUTHOR_FIELD, INPUTS_FIELD])
+def test_a_new_record_field_missing_from_the_template_is_unavailable(
+    world: World, label: str
+):
+    """Looked up by label even when the package has no value for it."""
+    document = _record(world.record)
+    _field_row(document, label)[1].cells[0].text = "Something else"
+    document.save(str(world.record))
+
+    _unavailable(world.export(), "Review Record template")
+    assert world.svn.commits == []
 
 
 def test_record_value_skips_the_label_cell_when_it_is_merged(world: World):

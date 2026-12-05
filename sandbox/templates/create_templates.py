@@ -89,9 +89,11 @@ OVERVIEW_FIELDS = (
     ("Final Revision and link", "Where the corrected file lives after fixes."),
 )
 
-# The record's tables. The writer looks up three labels (design/cls.md, Field
-# mapping): "Jira Linked PR/CR Issue", "Checklist Used", and
-# "SVN Link to Completed Review Package"; each appears exactly once.
+# The record's tables. The writer looks up seven labels (design/cls.md, Field
+# mapping), each of which appears exactly once as the first cell of a row:
+# "Item under review", "Jira Linked PR/CR Issue", "Date opened", "Author" (the
+# Participants row; its value goes in Name), "Checklist Used", "Supporting inputs",
+# and "SVN Link to Completed Review Package".
 RECORD_SUMMARY_ROWS = (
     "Item under review",
     "Review type",

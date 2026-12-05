@@ -122,7 +122,7 @@ Frontend, under `frontend/`:
 - `src/rev/ReviewPackagePage.tsx` (reused, extended): renders `ExportPanel` below the Assemble controls, passing an `onReload` callback that the panel calls after `REVIEW_PACKAGE_NOT_EXPORTABLE`.
 - Tests: `src/cls/exportArtifacts.test.ts` (new).
 
-**Dependencies,** confirmed by Oleh Zubariev on 2026-12-04 as the charter requires: `openpyxl` (Excel), `python-docx` (Word), and `svnmucc`. `svnmucc` ships with the Subversion command-line client the SVN adapter already needs. `/implement` pins exact versions in `backend/pyproject.toml`. Nothing else is added.
+**Dependencies,** confirmed by Oleh Zubariev on 2026-12-04 as the charter requires: `openpyxl` (Excel), `python-docx` (Word), and `svnmucc`; and `tzdata`, Windows only (`sys_platform == "win32"`), so `ZoneInfo("America/Chicago")` works where the system has no time zone database (confirmed by Oleh Zubariev, added during the build). `svnmucc` ships with the Subversion command-line client the SVN adapter already needs. `/implement` pins exact versions in `backend/pyproject.toml`. Nothing else is added.
 
 ## Sequence
 
@@ -253,13 +253,19 @@ Provisional until Sumalee confirms the mapping (`OI-41`). Cell positions and gen
 
 **Review Record.** Each field is the table row whose first cell's text equals the field's label below, after trimming spaces and ignoring case. Its value goes in the first cell to the right that is not part of the label cell when cells are merged. A label found zero times or more than once in the document is 2b; nothing is written to a guessed row.
 
-Fill only these three fields; leave every other field, table, and checkbox as the template has it (`OI-41`, `OI-46`; `BR-review-record-fields` lists fields the system does not hold yet):
+Fill only these seven fields, from what the package holds; leave every other field, table, and checkbox as the template has it (`OI-41`, `OI-46`; `BR-review-record-fields` lists fields the system does not hold yet). A field the package holds no value for stays as the template has it, never filled with a substitute; its label must still be there (2b otherwise).
 
 | Field | Value |
 |---|---|
+| Item under review | `<ticket key>: <ticket title> (branch <svn_branch>)`, from the package's stored Jira Ticket context and SVN Branch; blank for a package with no Jira Ticket context (one seeded at startup) |
 | Jira Linked PR/CR Issue | The Jira Ticket key |
+| Date opened | The package's `created_at` as a date (`YYYY-MM-DD`) in Central Time, `America/Chicago` (section 8.2.2), so 03:00 UTC is the day before; blank when the package has no `created_at` (seeded), never the export date |
+| Author (the Participants row; the value goes in its Name column) | The package's `author_identity`; blank when it has none |
 | Checklist Used | The exported checklist's file name |
+| Supporting inputs | The committed Diff file names, then the preselected Jenkins Build as `#<number> <name> (<result>)`, one per line |
 | SVN Link to Completed Review Package | `folder_link`, built with `repository_link("reviews/<ticket>")` before the commit |
+
+Review type and method, the Reviewers, the other dates, expected outputs, findings, and notes stay blank: the system does not hold them. (Changed after this design merged, during the build: it filled only the Jira Linked PR/CR Issue, Checklist Used, and SVN Link fields.)
 
 **Files and names.** Names are deterministic per Jira Ticket, so a repeat export replaces the same files (`OI-64`).
 
@@ -302,7 +308,7 @@ _[Only the decisions a reader could not recover from the code. **Each one names 
 
 _[The **change** this area makes to the data. If nothing changes, say "No change" and give the reason.]_
 
-No change. Export reads the stored Review Package and persists nothing; the SVN commit, with its Revision, is the durable record of the export. When auditing lands (POST-3), the export Audit Event reuses the in-memory `AuditEvent` and replaceable clock that PR #65 adds for review creation; no second audit model is designed here.
+One change: `ReviewPackage` gains `created_at` (UTC, `None` for a package seeded at startup), set by `ReviewCreationService` from its replaceable clock, for the Review Record's Date opened (added during the build; `design/rev.md`'s data model does not show it yet). Otherwise export reads the stored Review Package and persists nothing; the SVN commit, with its Revision, is the durable record of the export. When auditing lands (POST-3), the export Audit Event reuses the in-memory `AuditEvent` and replaceable clock that PR #65 adds for review creation; no second audit model is designed here.
 
 ## Reuse & cross-cutting
 
@@ -326,7 +332,7 @@ _[One row per flow: the main success scenario and **every** extension this docum
 |---|---|---|
 | UC-CLS-export-review-artifacts main, steps 1–5 | integration | A "Materials assembled" Synthetic Data package gives `200` with `folder` `reviews/<ticket>`, `folder_link`, `revision`, and `files` in commit order. The SVN fake received exactly one commit into that folder holding the checklist, the record, and one Diff file per Diff, whose text equals the stored Diff |
 | Step 3, checklist content | unit | Each touched Platform's tab lists its Changed Files from row 7 with name, link, Revision, and last author. B1 and B3 are filled. Column B and F onward are blank. An untouched Platform's tab is present and empty. Each tab's files equal that Platform's Diff files (`BR-diff-checklist-match`) |
-| Step 3, record content | unit | The three fields hold the ticket key, the checklist file name, and the folder link; every other field is unchanged from the template |
+| Step 3, record content | unit | The seven fields hold the item under review, the ticket key, the Central date opened, the author, the checklist file name, the Diff file names and the preselected build, and the folder link; every other field is unchanged from the template. 03:00 UTC gives the previous day's date. A package without `created_at`, Jira Ticket context, or author leaves those fields blank |
 | Step 3, file names | unit | Names follow the Files and names rules with the configured prefix |
 | 2a, status | integration | "In preparation" and "Pending build validation" give `409 REVIEW_PACKAGE_NOT_EXPORTABLE`; the SVN fake received no commit |
 | 2a, authorization | integration, when `SEC-authenticated-access` lands | A non-Author gives `403` and an unauthenticated user `401`; no commit |
@@ -358,7 +364,7 @@ _[What this design could not settle and who can, and what could go wrong that yo
 - **Deployed templates.** The deployed server must run the sandbox template script and set both template paths, or every export there fails with `503 EXPORT_TEMPLATE_UNAVAILABLE`. Ethan's deploy steps need to include this. At handoff, Sumalee points the same settings at her real templates.
 - **Real templates may differ from the disguised copy** in cell positions or tab names (`OI-41`, `OI-44`). The Field mapping table is the part to adjust.
 - **Stale Diffs on a repeat export.** A later package for the same Jira Ticket with fewer Diffs leaves earlier Diff files in the folder, which then no longer matches the checklist. v1.0.0 removes nothing; tracked in `OI-64`.
-- **Provisional client answers this design builds on:** `OI-40` (status), `OI-41` (B1 is the SVN Branch link; three Review Record fields), `OI-48` (Author only), `OI-64` (repeat export replaces), and `OI-66` (checklist file name).
+- **Provisional client answers this design builds on:** `OI-40` (status), `OI-41` (B1 is the SVN Branch link; seven Review Record fields), `OI-48` (Author only), `OI-64` (repeat export replaces), and `OI-66` (checklist file name).
 - **PR #65 overlaps.** It changes `app/rev/models.py`, `app/rev/repository.py`, and `ReviewPackagePage.tsx`. Build after it merges.
 - **Out of scope for v1.0.0:** exporting from any other status, choosing a different build than the preselected one, filling Review Record fields beyond the three above, removing files from the SVN folder, and auditing.
 

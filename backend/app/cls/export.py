@@ -142,22 +142,25 @@ class ExportService:
         folder = f"{EXPORT_ROOT}/{ticket}"
         folder_link = self._svn.repository_link(folder)
         checklist = checklist_name(ticket)
+        # The stored SVN-generated text, unchanged (BR-svn-diff-required).
+        diffs = {
+            diff_name(ticket, diff): diff.diff.encode("utf-8")
+            for diff in sorted(package.diffs, key=_diff_order)
+        }
         try:
             files = {
                 checklist: ChecklistWriter(self._svn.repository_link).write(
                     package, workbook
                 ),
                 record_name(self._prefix, ticket): RecordWriter().write(
-                    package, document, checklist, folder_link
+                    package, document, checklist, folder_link, list(diffs)
                 ),
             }
         except AppError:
             raise  # a label the template lacks is 2b, already named
         except Exception:  # noqa: BLE001 - any writer failure is 3b (design/cls.md)
             raise ExportGenerationFailed() from None
-        for diff in sorted(package.diffs, key=_diff_order):
-            # The stored SVN-generated text, unchanged (BR-svn-diff-required).
-            files[diff_name(ticket, diff)] = diff.diff.encode("utf-8")
+        files |= diffs
 
         # Step 4: one commit; success only once SVN confirms it (4a2).
         revision = self._svn.commit_files(
