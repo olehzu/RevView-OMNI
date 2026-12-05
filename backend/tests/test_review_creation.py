@@ -2,7 +2,7 @@
 
 from collections.abc import Iterator
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 from uuid import UUID
 
 import pytest
@@ -165,3 +165,25 @@ def test_create_audit_timestamp_is_utc():
     )
 
     assert repository.audit_events()[0].occurred_at_utc == fixed_time
+
+
+def test_created_package_records_its_creation_time_in_utc_from_the_clock():
+    from app.rev.creation import ReviewCreationService
+
+    repository = ReviewPackageRepository()
+    jira = FakeJiraAdapter(tickets=fixtures.jira_tickets())
+    central = timezone(timedelta(hours=-6))
+    fixed_time = datetime(2026, 12, 2, 14, 0, tzinfo=central)
+
+    package = ReviewCreationService(repository, jira, clock=lambda: fixed_time).create(
+        "TKT-1001", ["shared"]
+    )
+
+    assert package.created_at == datetime(2026, 12, 2, 20, 0, tzinfo=UTC)
+    assert package.created_at.tzinfo == UTC
+    stored = repository.get(package.review_id)
+    assert stored is not None and stored.created_at == package.created_at
+
+
+def test_a_seeded_package_has_no_creation_time():
+    assert fixtures.review_package().created_at is None

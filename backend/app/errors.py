@@ -13,7 +13,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app.integration.common import IntegrationUnavailable
+from app.integration.common import IntegrationRefused, IntegrationUnavailable
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +62,16 @@ async def _integration_unavailable(_: Request, exc: Exception) -> JSONResponse:
     )
 
 
+async def _integration_refused(_: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, IntegrationRefused)
+    return error_response(
+        502,
+        f"{exc.source.upper()}_COMMIT_FAILED",
+        f"{exc.source} refused the commit, so nothing was written.",
+        exc.source,
+    )
+
+
 async def _validation_failed(_: Request, __: Exception) -> JSONResponse:
     return error_response(422, "VALIDATION_FAILED", "The request is not valid.")
 
@@ -95,6 +105,7 @@ def register_error_handlers(app: FastAPI) -> None:
     """Install the envelope translation on the application."""
     app.add_exception_handler(AppError, _app_error)
     app.add_exception_handler(IntegrationUnavailable, _integration_unavailable)
+    app.add_exception_handler(IntegrationRefused, _integration_refused)
     app.add_exception_handler(RequestValidationError, _validation_failed)
     app.add_exception_handler(StarletteHTTPException, _http_error)
     app.add_exception_handler(Exception, _internal_error)

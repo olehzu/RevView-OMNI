@@ -110,6 +110,8 @@ class ReviewPackage(BaseModel):
     status: ReviewPackageStatus
     jira_ticket_key: str
     jira_ticket: JiraTicketContext | None = None
+    created_at: datetime | None = None
+    """When the package was created, UTC; ``None`` for a package seeded at startup."""
     selected_platforms: list[Platform] = Field(default_factory=list)
     author_identity: str | None = None
     svn_branch: str | None = None

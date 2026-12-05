@@ -1,0 +1,185 @@
+"""UC-CLS-export-review-artifacts: steps 2 to 5 and extensions 2a, 2b, 3a, 3b, and 4a
+(design/cls.md).
+
+The checks run in the use case's order, and both documents are generated before the
+one SVN call, so a 2b, 3a, or 3b failure never reaches SVN.
+"""
+
+import logging
+from dataclasses import dataclass
+from threading import Lock
+
+from app.cls.checklist import ChecklistWriter
+from app.cls.errors import (
+    ExportGenerationFailed,
+    ExportIncomplete,
+    ReviewPackageNotExportable,
+)
+from app.cls.record import RecordWriter
+from app.cls.templates import TemplateStore
+from app.errors import AppError
+from app.integration.common import IntegrationRefused, IntegrationUnavailable
+from app.integration.svn import SvnAdapter
+from app.rev.assembly import ReviewPackageNotFound
+from app.rev.models import Category, Diff, Platform, ReviewPackage, ReviewPackageStatus
+from app.rev.repository import ReviewPackageRepository
+
+logger = logging.getLogger(__name__)
+
+# One export at a time, so two clicks cannot interleave commits to one folder (8.2.8).
+_export_lock = Lock()
+
+EXPORT_ROOT = "reviews"  # fixed by the use case, not a setting
+
+
+@dataclass(frozen=True)
+class ExportResult:
+    folder: str
+    folder_link: str
+    revision: str
+    files: list[str]
+
+
+def checklist_name(ticket: str) -> str:
+    return f"{ticket} Review Checklist.xlsx"  # provisional, OI-66
+
+
+def record_name(prefix: str, ticket: str) -> str:
+    return f"{prefix}-RR-{ticket}.docx"
+
+
+def diff_name(ticket: str, diff: Diff) -> str:
+    return f"{ticket}-{diff.platform.value}-{diff.category.value}.diff"
+
+
+def _ticket_key_problem(key: str) -> str | None:
+    """Why the key cannot name one folder under ``reviews/``, or ``None``.
+
+    ``@`` is refused because SVN reads it as a peg revision (SI-svn-write).
+    """
+    if not key:
+        return "The review package has no Jira Ticket key."
+    if (
+        key in (".", "..")
+        or any(c in key for c in "/\\@")
+        or any(c.isspace() or ord(c) < 32 for c in key)
+    ):
+        return f"The Jira Ticket key {key!r} cannot name an SVN folder."
+    return None
+
+
+def _check_complete(package: ReviewPackage) -> None:
+    """3a: what the export requires; blank Reviewer fields never block (3a4)."""
+    problem = _ticket_key_problem(package.jira_ticket_key)
+    if problem:
+        raise ExportIncomplete(problem)
+    if not package.diffs:
+        raise ExportIncomplete("The review package has no Diffs.")
+    for diff in package.diffs:
+        if not diff.changed_files:
+            raise ExportIncomplete(
+                f"The {diff.platform.value} {diff.category.value} Diff "
+                "has no Changed Files."
+            )
+    if package.missing:
+        paths = ", ".join(m.path for m in package.missing)
+        raise ExportIncomplete(f"These Changed Files have no Revision: {paths}.")
+    # B1 and B3 need these; a "Materials assembled" package has both.
+    if not package.svn_branch:
+        raise ExportIncomplete("The review package has no SVN Branch.")
+    if not any(
+        b.build_number == package.preselected_build for b in package.jenkins_builds
+    ):
+        raise ExportIncomplete("The review package has no preselected Jenkins Build.")
+
+
+def _diff_order(diff: Diff) -> tuple[int, int]:
+    return list(Platform).index(diff.platform), list(Category).index(diff.category)
+
+
+class ExportService:
+    def __init__(
+        self,
+        repository: ReviewPackageRepository,
+        templates: TemplateStore,
+        svn: SvnAdapter,
+        prefix: str,
+    ) -> None:
+        self._repository = repository
+        self._templates = templates
+        self._svn = svn
+        self._prefix = prefix
+
+    def export(self, review_id: str) -> ExportResult:
+        try:
+            with _export_lock:
+                result = self._export(review_id)
+        except IntegrationUnavailable as exc:
+            _log(review_id, "unavailable", f"{exc.source.upper()}_UNAVAILABLE")
+            raise
+        except IntegrationRefused as exc:
+            _log(review_id, "refused", f"{exc.source.upper()}_COMMIT_FAILED")
+            raise
+        except AppError as exc:
+            _log(review_id, "refused", exc.code)
+            raise
+        _log(review_id, "exported", None, result)
+        return result
+
+    def _export(self, review_id: str) -> ExportResult:
+        # Step 2: eligibility (2a), then both templates (2b).
+        package = self._repository.get(review_id)
+        if package is None:
+            raise ReviewPackageNotFound()
+        if package.status != ReviewPackageStatus.MATERIALS_ASSEMBLED:
+            raise ReviewPackageNotExportable(package.status)
+        workbook = self._templates.checklist()
+        document = self._templates.record()
+
+        # Step 3: the required data (3a), then both documents (3b).
+        _check_complete(package)
+        ticket = package.jira_ticket_key
+        folder = f"{EXPORT_ROOT}/{ticket}"
+        folder_link = self._svn.repository_link(folder)
+        checklist = checklist_name(ticket)
+        # The stored SVN-generated text, unchanged (BR-svn-diff-required).
+        diffs = {
+            diff_name(ticket, diff): diff.diff.encode("utf-8")
+            for diff in sorted(package.diffs, key=_diff_order)
+        }
+        try:
+            files = {
+                checklist: ChecklistWriter(self._svn.repository_link).write(
+                    package, workbook
+                ),
+                record_name(self._prefix, ticket): RecordWriter().write(
+                    package, document, checklist, folder_link, list(diffs)
+                ),
+            }
+        except AppError:
+            raise  # a label the template lacks is 2b, already named
+        except Exception:  # noqa: BLE001 - any writer failure is 3b (design/cls.md)
+            raise ExportGenerationFailed() from None
+        files |= diffs
+
+        # Step 4: one commit; success only once SVN confirms it (4a2).
+        revision = self._svn.commit_files(
+            folder, files, f"Export review {review_id} for {ticket}"
+        )
+        # Step 5.
+        return ExportResult(folder, folder_link, revision, list(files))
+
+
+def _log(
+    review_id: str, outcome: str, code: str | None, result: ExportResult | None = None
+) -> None:
+    """One line per export; never file contents, diff text, template paths, or
+    credentials (section 8.2.7)."""
+    logger.info(
+        "export review_id=%r outcome=%s code=%s folder=%s revision=%s",
+        review_id,
+        outcome,
+        code,
+        result.folder if result else None,
+        result.revision if result else None,
+    )

@@ -45,6 +45,9 @@ class ReviewCreationService:
                 "This Jira Ticket is missing its description.",
             )
 
+        now = self._clock()
+        if now.tzinfo is None or now.utcoffset() is None:
+            raise ValueError("The Review Preparation clock must return an aware time.")
         review_id = f"rev-{uuid4().hex}"
         package = ReviewPackage(
             review_id=review_id,
@@ -61,6 +64,7 @@ class ReviewCreationService:
                 updated_at=ticket.updated_at.astimezone(UTC),
                 description=ticket.description,
             ),
+            created_at=now.astimezone(UTC),
             selected_platforms=platforms,
             author_identity=SYNTHETIC_AUTHOR,
             review_record=ReviewRecord(
@@ -69,9 +73,6 @@ class ReviewCreationService:
                 jira_ticket_key=ticket.key,
             ),
         )
-        now = self._clock()
-        if now.tzinfo is None or now.utcoffset() is None:
-            raise ValueError("The Review Preparation clock must return an aware time.")
         event = AuditEvent(
             event_id="evt-" + review_id.removeprefix("rev-"),
             actor_identity=SYNTHETIC_AUTHOR,
