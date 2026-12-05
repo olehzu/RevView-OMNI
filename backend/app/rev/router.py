@@ -27,6 +27,8 @@ _svn_settings = settings_from_environment()
 # Seeded at startup, because UC-REV-create-review is not built yet.
 _repository = ReviewPackageRepository()
 _repository.save(fixtures.review_package())
+# Assessment needs a "Notified" package; UC-NOT-notify-reviewers is not built yet.
+_repository.save(fixtures.notified_review_package())
 if _svn_settings is not None:
     # Demo: one package per fake ticket in the local SVN sandbox.
     for package in fixtures.sandbox_review_packages():
