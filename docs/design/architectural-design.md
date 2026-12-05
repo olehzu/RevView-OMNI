@@ -278,7 +278,7 @@ _Example:]_
 | `REV` | Review Preparation | Owns review creation, evidence assembly, and package-readiness validation | Integration Gateway, Artifact Management, Identity, Jira, SVN, Jenkins | provisional |
 | `NOT` | Review Coordination | Owns reviewer assignment state and notification attempts | Notification, Identity, Review Database | provisional |
 | `ASS` | Review Assessment | Owns section assessments and findings tied to review evidence | Artifact Management, Export (reads the Review Checklist template's Checklist Items; [design/ass.md](ass.md)), Identity, Review Database | provisional |
-| `CLS` | Review Closure | Owns closure state and the retained evidence set for a completed review | Artifact Management, Export, Identity, Review Database | provisional |
+| `CLS` | Review Closure | Owns closure state and the retained evidence set for a completed review | Artifact Management, Export (commits the retained evidence set to SVN until the Artifact Store exists; [design/cls.md](cls.md)), Review Assessment (reads Section Assessments and findings), Identity, Review Database | provisional |
 | (cross-cutting) | Integration Gateway | Isolates workflow code from sandbox- and production-specific engineering-tool interfaces | Jira, SVN, Jenkins | provisional |
 | (cross-cutting) | Identity | Maps an authenticated internal identity to application roles and review assignments | Approved Identity Service | provisional |
 | (cross-cutting) | Notification | Sends reviewer and moderator notifications and records their delivery outcome | Approved Notification Service | provisional |
