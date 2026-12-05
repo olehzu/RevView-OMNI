@@ -6,7 +6,9 @@ import {
   API_UNREACHABLE,
   type ApiError,
   type ApiResult,
+  apiPath,
   type Fetch,
+  parseEnvelope,
   request,
 } from "../api";
 import type { AreaMessages } from "../errors";
@@ -108,4 +110,63 @@ export function exportMessages(reviewId: string): AreaMessages {
 /** Whether the page reloads the package after an Export error ("Then the page"). */
 export function reloadAfterExportError(code: string): boolean {
   return code === "REVIEW_PACKAGE_NOT_EXPORTABLE";
+}
+
+const browserFetch: Fetch = (input, init) => fetch(input, init);
+
+function unreachable(message: string): { ok: false; error: ApiError } {
+  return { ok: false, error: { code: API_UNREACHABLE, message, source: null } };
+}
+
+/**
+ * Fetches one committed file at the export's Revision (step 5). The file comes
+ * back as a Blob; a failure keeps the envelope and is read with parseEnvelope,
+ * so a JSON error is never saved as the file (design/cls.md).
+ */
+export async function downloadFile(
+  reviewId: string,
+  name: string,
+  revision: string,
+  fetchFn: Fetch = browserFetch,
+): Promise<ApiResult<Blob>> {
+  const url = apiPath(
+    `/review-packages/${encodeURIComponent(reviewId)}/export/files/${encodeURIComponent(name)}?revision=${encodeURIComponent(revision)}`,
+  );
+  let response: Response;
+  try {
+    response = await fetchFn(url, { method: "GET" });
+  } catch {
+    return unreachable("No response came back from the application.");
+  }
+  if (response.ok) {
+    try {
+      return { ok: true, data: await response.blob() };
+    } catch {
+      return unreachable("The file could not be read.");
+    }
+  }
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch {
+    return unreachable("No response envelope came back from the application.");
+  }
+  const result = parseEnvelope<never>(response.status, body);
+  return result.ok
+    ? unreachable("The response was not an error envelope.")
+    : result;
+}
+
+/**
+ * Download errors: the export's messages, except that a failed download never
+ * says "nothing was exported" after a confirmed export (Error messages table).
+ */
+export function downloadMessage(reviewId: string): AreaMessages {
+  return {
+    ...exportMessages(reviewId),
+    EXPORT_FILE_NOT_FOUND: () =>
+      "That file is not in SVN at this export's Revision. Export again, then open the file.",
+    SVN_UNAVAILABLE: () =>
+      "SVN did not respond, so the file could not be opened. Try again later.",
+  };
 }
