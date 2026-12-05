@@ -1,5 +1,10 @@
 # Review Preparation Design
 
+**Demo authentication update (2026-12-05):** The [identity design](identity.md)
+supersedes deferred-auth notes below for the shared-account synthetic demo.
+Creation uses the verified Supabase user ID for Author and its Audit Event.
+Corporate identity remains `OI-23`.
+
 **Project:** RevView/OMNI
 **Team:** Team 8
 **Area:** `UC-REV`

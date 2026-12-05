@@ -1,9 +1,8 @@
 """The export and download endpoints for UC-CLS-export-review-artifacts (design/cls.md,
 API contract).
 
-Sign-in is not built yet (``SEC-authenticated-access``), so like the other routes this
-runs on a developer's machine with Synthetic Data. When it lands, this route gets no
-exemption, and the caller must be the package's Author (OI-48, provisional).
+The application boundary verifies the shared test identity and package ownership
+for the synthetic demo (design/identity.md, OI-48). Corporate sign-on remains OI-23.
 """
 
 from dataclasses import asdict

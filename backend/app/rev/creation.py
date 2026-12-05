@@ -31,7 +31,12 @@ class ReviewCreationService:
         self._jira = jira
         self._clock = clock or utc_now
 
-    def create(self, ticket_key: str, selected_platforms: list[str]) -> ReviewPackage:
+    def create(
+        self,
+        ticket_key: str,
+        selected_platforms: list[str],
+        author_identity: str = SYNTHETIC_AUTHOR,
+    ) -> ReviewPackage:
         platforms = self._validated_platforms(selected_platforms)
         ticket = self._jira.get_ticket(ticket_key)
         if ticket is None:
@@ -66,7 +71,7 @@ class ReviewCreationService:
             ),
             created_at=now.astimezone(UTC),
             selected_platforms=platforms,
-            author_identity=SYNTHETIC_AUTHOR,
+            author_identity=author_identity,
             review_record=ReviewRecord(
                 id="rr-" + review_id.removeprefix("rev-"),
                 review_id=review_id,
@@ -75,7 +80,7 @@ class ReviewCreationService:
         )
         event = AuditEvent(
             event_id="evt-" + review_id.removeprefix("rev-"),
-            actor_identity=SYNTHETIC_AUTHOR,
+            actor_identity=author_identity,
             action="review_package_created",
             review_id=review_id,
             result="success",
