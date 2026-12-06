@@ -56,6 +56,16 @@ class SvnAdapter(Protocol):
         """
         ...
 
+    def read_file(self, path: str, revision: int) -> bytes | None:
+        """The file's bytes at ``revision``, unchanged (UC-CLS-export-review-artifacts
+        step 5, design/cls.md).
+
+        Returns ``None`` when SVN reports that ``path`` does not exist at that Revision,
+        including a Revision above the head. Raises ``IntegrationUnavailable`` for
+        anything else, so an outage is never reported as a missing file (section 8.2.1).
+        """
+        ...
+
 
 def check_commit_paths(folder: str, names: Collection[str]) -> None:
     """Refuse a folder or file name that could commit outside ``folder``.
@@ -128,3 +138,15 @@ class FakeSvnAdapter:
         revision = str(self.head_revision)
         self.commits.append(FakeCommit(folder, dict(files), message, revision))
         return revision
+
+    def read_file(self, path: str, revision: int) -> bytes | None:
+        """Answers from ``commits``: the file as the latest commit at or before
+        ``revision`` left it."""
+        self._answer("read_file")
+        for commit in reversed(self.commits):
+            if int(commit.revision) > revision:
+                continue
+            for name, content in commit.files.items():
+                if f"{commit.folder}/{name}" == path:
+                    return content
+        return None

@@ -28,14 +28,13 @@ export type ApiResult<T> =
 /** The `fetch` the client calls; tests pass their own. */
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
-function unreachable(): { ok: false; error: ApiError } {
+/** An API_UNREACHABLE result; `message` says what came back instead. */
+export function unreachable(
+  message = "No response envelope came back from the application.",
+): { ok: false; error: ApiError } {
   return {
     ok: false,
-    error: {
-      code: API_UNREACHABLE,
-      message: "No response envelope came back from the application.",
-      source: null,
-    },
+    error: { code: API_UNREACHABLE, message, source: null },
   };
 }
 
@@ -80,7 +79,7 @@ export function parseEnvelope<T>(status: number, body: unknown): ApiResult<T> {
   return unreachable();
 }
 
-const browserFetch: Fetch = (input, init) => fetch(input, init);
+export const browserFetch: Fetch = (input, init) => fetch(input, init);
 
 /**
  * Calls an API resource and reads its envelope. A rejected fetch or a body that

@@ -11,6 +11,7 @@ from threading import Lock
 
 from app.cls.checklist import ChecklistWriter
 from app.cls.errors import (
+    ExportFileNotFound,
     ExportGenerationFailed,
     ExportIncomplete,
     ReviewPackageNotExportable,
@@ -169,6 +170,49 @@ class ExportService:
         # Step 5.
         return ExportResult(folder, folder_link, revision, list(files))
 
+    def read_file(self, review_id: str, name: str, revision: int) -> bytes:
+        """Step 5: one committed file, read back from SVN at the export's Revision.
+
+        Only the names this package's export produces can be read, so the read never
+        leaves ``reviews/<ticket>/`` (SI-svn-write, design/cls.md).
+        """
+        try:
+            content = self._read_file(review_id, name, revision)
+        except IntegrationUnavailable as exc:
+            _log_download(
+                review_id, name, revision, f"{exc.source.upper()}_UNAVAILABLE"
+            )
+            raise
+        except AppError as exc:
+            _log_download(review_id, name, revision, exc.code)
+            raise
+        _log_download(review_id, name, revision, None)
+        return content
+
+    def _read_file(self, review_id: str, name: str, revision: int) -> bytes:
+        package = self._repository.get(review_id)
+        if package is None:
+            raise ReviewPackageNotFound()
+        if name not in self._export_names(package):
+            raise ExportFileNotFound()
+        path = f"{EXPORT_ROOT}/{package.jira_ticket_key}/{name}"
+        content = self._svn.read_file(path, revision)
+        if content is None:
+            raise ExportFileNotFound()
+        return content
+
+    def _export_names(self, package: ReviewPackage) -> set[str]:
+        """The file names this package's export produces, with the export's naming;
+        none for a Jira Ticket key that cannot name one folder."""
+        ticket = package.jira_ticket_key
+        if _ticket_key_problem(ticket):
+            return set()
+        return {
+            checklist_name(ticket),
+            record_name(self._prefix, ticket),
+            *(diff_name(ticket, diff) for diff in package.diffs),
+        }
+
 
 def _log(
     review_id: str, outcome: str, code: str | None, result: ExportResult | None = None
@@ -182,4 +226,16 @@ def _log(
         code,
         result.folder if result else None,
         result.revision if result else None,
+    )
+
+
+def _log_download(review_id: str, name: str, revision: int, code: str | None) -> None:
+    """One line per download; never the file's content (section 8.2.7)."""
+    logger.info(
+        "download review_id=%r name=%r revision=%s outcome=%s code=%s",
+        review_id,
+        name,
+        revision,
+        "downloaded" if code is None else "refused",
+        code,
     )

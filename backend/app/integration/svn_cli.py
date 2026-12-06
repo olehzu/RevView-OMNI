@@ -40,6 +40,13 @@ DEFAULT_BRANCH_ROOT = "{category}/{platform}/branches"
 # svn reports a path that does not exist with one of these codes.
 _NOT_FOUND = ("E160013", "W160013", "E170000", "E200009")
 
+# What ``read_file`` treats as not found (design/cls.md, section 8.2.1). Observed by the
+# sandbox contract test with svn 1.14: a missing path gives W160013 and E200009, a
+# Revision above the head E160006 ("No such revision"), so a bad Revision is not an
+# outage. E170000 is left out: for ``svn cat`` it means an unusable repository URL, a
+# configuration fault that must be reported as unavailable, never as a missing file.
+_READ_NOT_FOUND = ("E160013", "W160013", "E200009", "E160006")
+
 # svnmucc refused the write although SVN answered (design/cls.md, extension 4a1).
 # E160037, a locked file, is observed by the sandbox contract test. E170001
 # (authorization failed, svn://) and E175013 (access forbidden, http(s)://) are
@@ -193,6 +200,40 @@ class CliSvnAdapter:
         """The link to ``path``, as Changed File links are built but with no Revision."""
         base = self._s.link_base or self._s.url
         return f"{base}/{quote(path)}"
+
+    def read_file(self, path: str, revision: int) -> bytes | None:
+        """``svn cat`` of ``path`` at ``revision``, its output returned untouched."""
+        url = f"{self._url(path)}@{revision}"
+        return self._svn_bytes("cat", "-r", str(revision), url)
+
+    def _svn_bytes(self, *args: str) -> bytes | None:
+        """Like ``_svn``, but stdout is bytes, never decoded, so an ``.xlsx`` or
+        ``.docx`` comes back as committed (POST-1). Only stderr is decoded, to match
+        error codes. ``None`` when the path or Revision does not exist."""
+        command = ["svn", *args, "--non-interactive", "--no-auth-cache"]
+        stdin = None
+        if self._s.username:
+            command += ["--username", self._s.username]
+        if self._s.password:
+            command.append("--password-from-stdin")
+            stdin = self._s.password.encode("utf-8")
+        try:
+            done = subprocess.run(
+                command,
+                input=stdin,
+                capture_output=True,
+                timeout=self._s.timeout_seconds,
+                check=False,  # the return code is checked below
+            )
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise IntegrationUnavailable("SVN") from error
+        if done.returncode != 0:
+            stderr = done.stderr.decode("utf-8", errors="replace")
+            if any(code in stderr for code in _READ_NOT_FOUND):
+                return None
+            raise IntegrationUnavailable("SVN")
+        content: bytes = done.stdout
+        return content
 
     def _exists(self, path: str) -> bool:
         try:

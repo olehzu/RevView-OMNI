@@ -4,6 +4,8 @@ import { messageFor } from "../errors";
 import type { ReviewPackage, ReviewPackageStatus } from "../rev/reviewPackage";
 import {
   canExport,
+  downloadFile,
+  downloadMessage,
   type ExportResult,
   exportArtifacts,
   exportMessages,
@@ -141,5 +143,88 @@ describe("export error messages", () => {
     expect(reloadAfterExportError("REVIEW_PACKAGE_NOT_EXPORTABLE")).toBe(true);
     expect(reloadAfterExportError("SVN_UNAVAILABLE")).toBe(false);
     expect(reloadAfterExportError("EXPORT_INCOMPLETE")).toBe(false);
+  });
+});
+
+describe("downloadFile (step 5)", () => {
+  const NAME = "TKT-1001 Review Checklist.xlsx";
+
+  function file(status: number, body: BodyInit): Fetch & { calls: string[] } {
+    const calls: string[] = [];
+    const fn = async (input: string, init?: RequestInit) => {
+      calls.push(`${init?.method} ${input}`);
+      return new Response(body, { status });
+    };
+    return Object.assign(fn, { calls });
+  }
+
+  it("requests the file with its name encoded and returns the Blob", async () => {
+    const bytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0xff]);
+    const fetchFn = file(200, bytes);
+
+    const result = await downloadFile("rev-1001", NAME, "2041", fetchFn);
+
+    expect(fetchFn.calls).toEqual([
+      "GET /api/v1/review-packages/rev-1001/export/files/TKT-1001%20Review%20Checklist.xlsx?revision=2041",
+    ]);
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(new Uint8Array(await result.data.arrayBuffer())).toEqual(bytes);
+    }
+  });
+
+  it.each([
+    [404, "EXPORT_FILE_NOT_FOUND", null],
+    [503, "SVN_UNAVAILABLE", "SVN"],
+  ])("returns the envelope's error on %i", async (status, code, source) => {
+    const fetchFn = respond(status, {
+      error: { code, message: "m", source },
+    });
+
+    const result = await downloadFile("rev-1001", NAME, "2041", fetchFn);
+
+    expect(result).toEqual({
+      ok: false,
+      error: { code, message: "m", source },
+    });
+  });
+
+  it("gives API_UNREACHABLE on a rejected fetch or a non-envelope error", async () => {
+    const rejected: Fetch = async () => {
+      throw new TypeError("offline");
+    };
+    const notJson = file(502, "<html>bad gateway</html>");
+
+    for (const fetchFn of [rejected, notJson]) {
+      const result = await downloadFile("rev-1001", NAME, "2041", fetchFn);
+      expect(result.ok ? null : result.error.code).toBe(API_UNREACHABLE);
+    }
+  });
+});
+
+describe("downloadMessage", () => {
+  function downloadShown(code: string): string {
+    return messageFor(error(code), downloadMessage("rev-1001"));
+  }
+
+  it("gives the two download rows", () => {
+    expect(downloadShown("EXPORT_FILE_NOT_FOUND")).toBe(
+      "That file is not in SVN at this export's Revision. Export again, then open the file.",
+    );
+    expect(downloadShown("SVN_UNAVAILABLE")).toBe(
+      "SVN did not respond, so the file could not be opened. Try again later.",
+    );
+  });
+
+  it("gives the export's message for every other code", () => {
+    for (const code of [
+      "REVIEW_PACKAGE_NOT_FOUND",
+      "VALIDATION_FAILED",
+      "INTERNAL_ERROR",
+      API_UNREACHABLE,
+      "SOMETHING_NEW",
+    ]) {
+      expect(downloadShown(code)).toBe(shown(code, "server message"));
+    }
   });
 });
