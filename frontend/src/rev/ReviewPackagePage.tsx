@@ -1,3 +1,8 @@
+import { Badge } from "../ui/Badge";
+import { reviewStatusTone } from "./statusTone";
+import { Button } from "../ui/Button";
+import { Field, TextInput } from "../ui/Field";
+import { Alert } from "../ui/Alert";
 import { type SubmitEvent, useEffect, useRef, useState } from "react";
 import type { ApiError } from "../api";
 import {
@@ -150,28 +155,39 @@ function ReviewPackagePage({
 
   return (
     <>
-      <button type="button" onClick={onBackToDashboard} disabled={busy}>
+      <Button
+        variant="quiet"
+        type="button"
+        onClick={onBackToDashboard}
+        disabled={busy}
+      >
         Back to dashboard
-      </button>
+      </Button>
       <h1>Review package</h1>
       <form className="review-id-form" onSubmit={load}>
-        <label htmlFor="review-id">Review id</label>
-        <input
-          id="review-id"
-          value={reviewId}
-          onChange={(e) => setReviewId(e.target.value)}
-          autoComplete="off"
-        />
-        <button type="submit" disabled={busy || reviewId.trim() === ""}>
+        <Field label="Review ID">
+          {(control) => (
+            <TextInput
+              {...control}
+              value={reviewId}
+              onChange={(e) => setReviewId(e.target.value)}
+              autoComplete="off"
+            />
+          )}
+        </Field>
+        <Button
+          variant="primary"
+          type="submit"
+          disabled={busy || reviewId.trim() === ""}
+        >
           Load
-        </button>
+        </Button>
       </form>
 
       {errors.map((e, i) => (
-        <div className="error" role="alert" key={i}>
-          <p>{e.message}</p>
+        <Alert tone="danger" announcement="assertive" title={e.message} key={i}>
           <small>{e.code}</small>
-        </div>
+        </Alert>
       ))}
 
       {pkg && (
@@ -204,57 +220,61 @@ function PackageView({
 }) {
   return (
     <section aria-label="Review package">
-      <dl className="facts">
-        <dt>Review id</dt>
-        <dd>{pkg.review_id}</dd>
-        <dt>Status</dt>
-        <dd>
-          <strong>{pkg.status}</strong>
-        </dd>
-        <dt>Jira Ticket</dt>
-        <dd>{pkg.jira_ticket_key}</dd>
-        {pkg.jira_ticket && (
-          <>
-            <dt>Ticket title</dt>
-            <dd>{pkg.jira_ticket.title}</dd>
-          </>
-        )}
-        <dt>Selected Platforms</dt>
-        <dd>
-          {pkg.selected_platforms.length > 0
-            ? pkg.selected_platforms.join(", ")
-            : "none"}
-        </dd>
-        <dt>SVN Branch</dt>
-        <dd>{pkg.svn_branch ?? "none yet"}</dd>
-        <dt>SVN evidence</dt>
-        <dd>
-          <EvidenceBadge evidence={pkg.svn_evidence} />
-        </dd>
-        <dt>Jenkins evidence</dt>
-        <dd>
-          <EvidenceBadge evidence={pkg.jenkins_evidence} />
-        </dd>
-        <dt>Review Record</dt>
-        <dd>{pkg.review_record?.id ?? "none yet"}</dd>
-      </dl>
+      <div className="workspace-panel">
+        <dl className="facts">
+          <dt>Review id</dt>
+          <dd>{pkg.review_id}</dd>
+          <dt>Status</dt>
+          <dd>
+            <Badge tone={reviewStatusTone(pkg.status)}>{pkg.status}</Badge>
+          </dd>
+          <dt>Jira Ticket</dt>
+          <dd>{pkg.jira_ticket_key}</dd>
+          {pkg.jira_ticket && (
+            <>
+              <dt>Ticket title</dt>
+              <dd>{pkg.jira_ticket.title}</dd>
+            </>
+          )}
+          <dt>Selected Platforms</dt>
+          <dd>
+            {pkg.selected_platforms.length > 0
+              ? pkg.selected_platforms.join(", ")
+              : "none"}
+          </dd>
+          <dt>SVN Branch</dt>
+          <dd>{pkg.svn_branch ?? "none yet"}</dd>
+          <dt>SVN evidence</dt>
+          <dd>
+            <EvidenceBadge evidence={pkg.svn_evidence} />
+          </dd>
+          <dt>Jenkins evidence</dt>
+          <dd>
+            <EvidenceBadge evidence={pkg.jenkins_evidence} />
+          </dd>
+          <dt>Review Record</dt>
+          <dd>{pkg.review_record?.id ?? "none yet"}</dd>
+        </dl>
 
-      <button
-        type="button"
-        onClick={onAssemble}
-        disabled={busy || !canAssemble(pkg)}
-      >
-        Assemble
-      </button>
-
+        <div className="package-actions">
+          <Button
+            variant={canAssemble(pkg) ? "primary" : "secondary"}
+            type="button"
+            onClick={onAssemble}
+            disabled={busy || !canAssemble(pkg)}
+          >
+            Assemble
+          </Button>
+        </div>
+      </div>
       <ExportPanel pkg={pkg} busy={busy} onReload={onReload} />
 
       {pkg.missing.length > 0 && (
-        <div className="alert" role="alert">
-          <p>
-            These Changed Files have no Revision. Correct them in SVN, then
-            assemble again:
-          </p>
+        <Alert
+          tone="warning"
+          announcement="assertive"
+          title="These Changed Files have no Revision. Correct them in SVN, then assemble again:"
+        >
           <ul>
             {pkg.missing.map((m) => (
               <li key={m.path}>
@@ -262,7 +282,7 @@ function PackageView({
               </li>
             ))}
           </ul>
-        </div>
+        </Alert>
       )}
 
       <Diffs pkg={pkg} />
@@ -275,9 +295,17 @@ function PackageView({
 
 function EvidenceBadge({ evidence }: { evidence: Evidence }) {
   return (
-    <span className={`evidence evidence-${evidence ?? "none"}`}>
+    <Badge
+      tone={
+        evidence === "available"
+          ? "success"
+          : evidence === "unavailable"
+            ? "danger"
+            : "neutral"
+      }
+    >
       {evidenceLabel(evidence)}
-    </span>
+    </Badge>
   );
 }
 
@@ -309,7 +337,7 @@ function Diffs({ pkg }: { pkg: ReviewPackage }) {
     return null;
   }
   return (
-    <section>
+    <section className="workspace-panel">
       <h2>Diffs</h2>
       {groups.map((group) => (
         <section key={group.platform}>
@@ -339,9 +367,12 @@ function Diffs({ pkg }: { pkg: ReviewPackage }) {
 function Builds({ pkg }: { pkg: ReviewPackage }) {
   if (noMatchingBuild(pkg)) {
     return (
-      <section>
+      <section className="workspace-panel">
         <h2>Jenkins Builds</h2>
-        <p className="alert">No matching Jenkins Build for this SVN Branch.</p>
+        <Alert
+          tone="warning"
+          title="No matching Jenkins Build for this SVN Branch."
+        />
       </section>
     );
   }
@@ -349,36 +380,38 @@ function Builds({ pkg }: { pkg: ReviewPackage }) {
     return null;
   }
   return (
-    <section>
+    <section className="workspace-panel">
       <h2>Jenkins Builds</h2>
-      <table>
-        <thead>
-          <tr>
-            <th>Build</th>
-            <th>Name</th>
-            <th>Result</th>
-            <th>Built at</th>
-            <th>Preselected</th>
-          </tr>
-        </thead>
-        <tbody>
-          {pkg.jenkins_builds.map((b) => {
-            const preselected = b.build_number === pkg.preselected_build;
-            return (
-              <tr
-                key={b.build_number}
-                className={preselected ? "preselected" : undefined}
-              >
-                <td>{b.build_number}</td>
-                <td>{b.name}</td>
-                <td>{b.result}</td>
-                <td>{formatBuildTime(b.built_at)}</td>
-                <td>{preselected ? "Preselected" : ""}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+      <div className="grid-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Build</th>
+              <th>Name</th>
+              <th>Result</th>
+              <th>Built at</th>
+              <th>Preselected</th>
+            </tr>
+          </thead>
+          <tbody>
+            {pkg.jenkins_builds.map((b) => {
+              const preselected = b.build_number === pkg.preselected_build;
+              return (
+                <tr
+                  key={b.build_number}
+                  className={preselected ? "preselected" : undefined}
+                >
+                  <td>{b.build_number}</td>
+                  <td>{b.name}</td>
+                  <td>{b.result}</td>
+                  <td>{formatBuildTime(b.built_at)}</td>
+                  <td>{preselected ? "Preselected" : ""}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     </section>
   );
 }
@@ -392,27 +425,47 @@ function Checklist({ pkg }: { pkg: ReviewPackage }) {
   const current = Math.min(chosen, tabs.length - 1);
   const tab = tabs[current];
   return (
-    <section>
+    <section className="workspace-panel">
       <h2>Review Checklist</h2>
-      <div role="tablist" aria-label="Review Checklist Platforms">
+      <div
+        className="checklist-tabs"
+        role="tablist"
+        aria-label="Review Checklist Platforms"
+      >
         {tabs.map((t, i) => (
-          <button
+          <Button
             key={t.platform}
             type="button"
             role="tab"
             id={`checklist-tab-${t.platform}`}
             aria-selected={i === current}
             aria-controls="checklist-panel"
-            className={i === current ? "tab tab-selected" : "tab"}
+            tabIndex={i === current ? 0 : -1}
+            variant={i === current ? "secondary" : "quiet"}
             onClick={() => setChosen(i)}
+            onKeyDown={(event) => {
+              const next = {
+                ArrowRight: (i + 1) % tabs.length,
+                ArrowLeft: (i - 1 + tabs.length) % tabs.length,
+                Home: 0,
+                End: tabs.length - 1,
+              }[event.key];
+              if (typeof next !== "number") return;
+              event.preventDefault();
+              setChosen(next);
+              const buttons =
+                event.currentTarget.parentElement?.querySelectorAll("button");
+              buttons?.[next]?.focus();
+            }}
           >
             {t.platform}
-          </button>
+          </Button>
         ))}
       </div>
       <div
         role="tabpanel"
         id="checklist-panel"
+        tabIndex={0}
         aria-labelledby={`checklist-tab-${tab.platform}`}
       >
         <ul>
@@ -475,18 +528,17 @@ function Sections({
     return null;
   }
   return (
-    <section>
+    <section className="workspace-panel">
       <h2>Review Sections</h2>
       {error && (
-        <div className="error" role="alert">
-          <p>{error.message}</p>
+        <Alert tone="danger" announcement="assertive" title={error.message}>
           <small>{error.code}</small>
-        </div>
+        </Alert>
       )}
       {sections && (
         <>
           {sections.needs_follow_up && (
-            <p className="alert">This review needs follow-up.</p>
+            <Alert tone="warning" title="This review needs follow-up." />
           )}
           <ul className="section-list">
             {sections.sections.map((s) => (
@@ -500,13 +552,13 @@ function Sections({
                           `${a.reviewer_identity} ${progressLabel(a)}${isResolved(a.state) ? "" : " (unresolved)"}`,
                       )
                       .join("; ")}{" "}
-                <button
+                <Button
                   type="button"
                   disabled={busy}
                   onClick={() => onAssess(s.platform)}
                 >
                   Assess
-                </button>
+                </Button>
               </li>
             ))}
           </ul>

@@ -1,3 +1,7 @@
+import { Badge } from "../ui/Badge";
+import { Button } from "../ui/Button";
+import { Select, TextInput, TextArea } from "../ui/Field";
+import { Alert } from "../ui/Alert";
 import { useEffect, useState } from "react";
 import type { ApiError } from "../api";
 import { messageFor } from "../errors";
@@ -249,22 +253,26 @@ function FindingsPanel({
   }
 
   return (
-    <section aria-label="Findings">
+    <section className="workspace-panel findings-panel" aria-label="Findings">
       <h2>Findings</h2>
 
       {errors.map((e) => (
-        <div className="error" role="alert" key={e.code}>
-          <p>{e.message}</p>
+        <Alert
+          tone="danger"
+          announcement="assertive"
+          title={e.message}
+          key={e.code}
+        >
           <small>{e.code}</small>
           {offerReload && (
             <p>
-              <button
+              <Button
                 type="button"
                 onClick={() => void reload()}
                 disabled={busy}
               >
                 Reload
-              </button>
+              </Button>
             </p>
           )}
           {duplicates.length > 0 && (
@@ -272,33 +280,31 @@ function FindingsPanel({
               {duplicates.map((d) => (
                 <li key={d.finding_id}>
                   {d.finding_id}: {d.description}{" "}
-                  <button
+                  <Button
                     type="button"
                     onClick={() => edit(d, true)}
                     disabled={busy}
                   >
                     Edit {d.finding_id}
-                  </button>
+                  </Button>
                 </li>
               ))}
             </ul>
           )}
           {e.code === "FINDING_POSSIBLE_DUPLICATE" && (
-            <button
+            <Button
               type="button"
               onClick={() => void save(true)}
               disabled={busy}
             >
               Save as new
-            </button>
+            </Button>
           )}
-        </div>
+        </Alert>
       ))}
 
       {notice !== null && (
-        <p className="notice" role="status">
-          {notice}
-        </p>
+        <Alert tone="success" announcement="polite" title={notice} />
       )}
 
       {findings.length === 0 ? (
@@ -313,9 +319,12 @@ function FindingsPanel({
             return (
               <li key={f.finding_id}>
                 <p>
-                  <strong>{f.finding_id}</strong> ({f.resolution_status}
-                  {needsFollowUp(f) ? ", needs follow-up" : ""}) by{" "}
-                  {f.reviewer_identity}:{" "}
+                  <strong>{f.finding_id}</strong>{" "}
+                  <Badge tone={needsFollowUp(f) ? "warning" : "success"}>
+                    {f.resolution_status}
+                    {needsFollowUp(f) ? ", needs follow-up" : ""}
+                  </Badge>{" "}
+                  by {f.reviewer_identity}:{" "}
                   {f.checklist_item ?? "no Checklist Item"},{" "}
                   <code>{findingLocation(f)}</code>
                 </p>
@@ -328,13 +337,13 @@ function FindingsPanel({
                   </p>
                 )}
                 {editable && f.resolution_status === "open" && (
-                  <button
+                  <Button
                     type="button"
                     onClick={() => edit(f, false)}
                     disabled={busy}
                   >
                     Edit {f.finding_id}
-                  </button>
+                  </Button>
                 )}
                 {editable && (
                   <fieldset className="finding-form" disabled={busy}>
@@ -356,20 +365,20 @@ function FindingsPanel({
                     </div>
                     <label>
                       Response
-                      <textarea
+                      <TextArea
                         value={response.text}
                         onChange={(e) =>
                           respondWith(f.finding_id, { text: e.target.value })
                         }
                       />
                     </label>
-                    <button
+                    <Button
                       type="button"
                       onClick={() => void respond(f)}
                       disabled={response.position === null}
                     >
                       Save response
-                    </button>
+                    </Button>
                   </fieldset>
                 )}
               </li>
@@ -387,7 +396,7 @@ function FindingsPanel({
           </legend>
           <label>
             Checklist Item
-            <select
+            <Select
               value={form.checklistItem}
               onChange={(e) =>
                 setForm({ ...form, checklistItem: e.target.value })
@@ -399,11 +408,11 @@ function FindingsPanel({
                   {item}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           <label>
             Changed File
-            <select
+            <Select
               value={form.filePath}
               onChange={(e) => setForm({ ...form, filePath: e.target.value })}
             >
@@ -413,11 +422,11 @@ function FindingsPanel({
                   {p}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           <label>
             Line
-            <input
+            <TextInput
               value={form.line}
               placeholder="42 or 40-48"
               onChange={(e) => setForm({ ...form, line: e.target.value })}
@@ -425,7 +434,7 @@ function FindingsPanel({
           </label>
           <label>
             Description
-            <textarea
+            <TextArea
               value={form.description}
               onChange={(e) =>
                 setForm({ ...form, description: e.target.value })
@@ -433,16 +442,20 @@ function FindingsPanel({
             />
           </label>
           {needsTraceableEvidence(refs) && (
-            <p className="alert">{TRACEABLE_EVIDENCE_PROMPT}</p>
+            <Alert tone="warning" title={TRACEABLE_EVIDENCE_PROMPT} />
           )}
           <div className="choices">
-            <button type="button" onClick={() => void save(false)}>
+            <Button
+              variant="primary"
+              type="button"
+              onClick={() => void save(false)}
+            >
               {form.editing === null ? "Record finding" : "Save changes"}
-            </button>
+            </Button>
             {form.editing !== null && (
-              <button type="button" onClick={() => setForm(EMPTY)}>
+              <Button type="button" onClick={() => setForm(EMPTY)}>
                 Cancel
-              </button>
+              </Button>
             )}
           </div>
         </fieldset>
