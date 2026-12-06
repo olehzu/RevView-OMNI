@@ -34,6 +34,8 @@ jobs:
         run: ruff format --check .
       - name: Ruff lint
         run: ruff check .
+      - name: Python module docstrings
+        run: python scripts/check_module_docstrings.py
       - name: mypy type check
         run: mypy app tests
       - name: pytest

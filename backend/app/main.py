@@ -1,3 +1,5 @@
+"""Compose the API with authentication, error handling, and observability."""
+
 from fastapi import Depends, FastAPI
 
 from app.ass.router import router as assessment_router
