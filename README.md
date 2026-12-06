@@ -52,6 +52,9 @@ From `frontend/`, run `npm run dev` and open [the component gallery](http://loca
 The gallery runs in development with Synthetic Data and does not need the backend.
 It includes shared control states and an interactive Ticket Dashboard preview.
 
+Use the [frontend UI conventions](docs/design/architectural-design.md#8212-frontend-ui-conventions) when changing a screen or shared component.
+Run `npm run lint` before committing a frontend change to check that JSX uses the shared controls.
+
 ## Checks before pushing
 
 Pull requests to `main` run these checks (`.github/workflows/pull-request.yml`); run them first so a red run is never a surprise.

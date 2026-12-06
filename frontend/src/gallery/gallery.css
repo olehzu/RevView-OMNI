@@ -136,7 +136,7 @@ body:has(.component-gallery) {
   background: var(--ui-surface);
   border: 1px solid var(--ui-border);
   border-radius: 0.9rem;
-  box-shadow: 0 2px 4px rgb(42 28 72 / 4%);
+  box-shadow: var(--ui-shadow-raised);
 }
 .gallery-card:target {
   border-color: var(--ui-focus);
@@ -206,7 +206,7 @@ body:has(.component-gallery) {
 .gallery-ticket-list li + li {
   border-top: 1px solid var(--ui-border);
 }
-.gallery-ticket {
+.gallery-ticket.ui-button {
   display: grid;
   width: 100%;
   align-items: center;
@@ -221,10 +221,10 @@ body:has(.component-gallery) {
   font: inherit;
   cursor: pointer;
 }
-.gallery-ticket:hover {
+.gallery-ticket.ui-button:hover:not(:disabled) {
   background: var(--ui-subtle);
 }
-.gallery-ticket[aria-pressed="true"] {
+.gallery-ticket.ui-button[aria-pressed="true"] {
   background: var(--ui-accent-soft);
   box-shadow: inset 3px 0 var(--ui-accent);
 }
@@ -303,7 +303,7 @@ body:has(.component-gallery) {
   .gallery-dashboard-toolbar {
     grid-template-columns: 1fr;
   }
-  .gallery-ticket {
+  .gallery-ticket.ui-button {
     grid-template-columns: minmax(0, 1fr) auto;
   }
   .gallery-ticket-key {

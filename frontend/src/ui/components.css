@@ -92,7 +92,7 @@
   --tone-border: #b9e1cd;
 }
 .ui-tone--warning {
-  --tone-bg: #fff4dd;
+  --tone-bg: var(--ui-warning-surface);
   --tone-text: #785413;
   --tone-border: #f1d49b;
 }

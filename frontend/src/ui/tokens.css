@@ -11,6 +11,8 @@
   --ui-accent-soft: #efe9fc;
   --ui-focus: #693dc9;
   --ui-danger: #a62947;
+  --ui-warning-surface: #fff4dd;
+  --ui-shadow-raised: 0 2px 5px rgb(42 28 72 / 5%);
   --ui-radius: 0.5rem;
   --ui-space-1: 0.25rem;
   --ui-space-2: 0.5rem;

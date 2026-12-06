@@ -111,7 +111,7 @@ body {
   background: var(--ui-surface);
   border: 1px solid var(--ui-border);
   border-radius: 0.9rem;
-  box-shadow: 0 2px 5px rgb(42 28 72 / 5%);
+  box-shadow: var(--ui-shadow-raised);
 }
 
 .auth-card {
@@ -187,7 +187,7 @@ body {
   border-color: var(--ui-border);
   border-radius: 0.8rem;
   text-align: start;
-  box-shadow: 0 2px 5px rgb(42 28 72 / 5%);
+  box-shadow: var(--ui-shadow-raised);
 }
 .ticket-tile[aria-pressed="true"] {
   background: var(--ui-accent-soft);
@@ -287,7 +287,7 @@ body {
   font-weight: 700;
 }
 .assessment-grid td.gap {
-  background: #fff4dd;
+  background: var(--ui-warning-surface);
 }
 .assessment-grid .ui-control {
   min-width: 5rem;

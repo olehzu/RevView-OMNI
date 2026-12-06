@@ -157,8 +157,7 @@ function TicketDashboardPreview() {
           <ul className="gallery-ticket-list" aria-label="Jira Tickets">
             {shown.map((ticket) => (
               <li key={ticket.key}>
-                <button
-                  type="button"
+                <Button
                   className="gallery-ticket"
                   aria-pressed={ticket.key === selected}
                   onClick={() => {
@@ -174,7 +173,7 @@ function TicketDashboardPreview() {
                   <Badge tone={ticket.status === "Open" ? "neutral" : "info"}>
                     {ticket.status}
                   </Badge>
-                </button>
+                </Button>
               </li>
             ))}
           </ul>

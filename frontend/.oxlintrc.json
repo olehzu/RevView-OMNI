@@ -2,5 +2,20 @@
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "rules": {
     "no-unused-vars": "off"
-  }
+  },
+  "jsPlugins": ["./scripts/ui-lint.mjs"],
+  "overrides": [
+    {
+      "files": ["src/**/*.{jsx,tsx}"],
+      "rules": {
+        "revview-ui/use-shared-controls": "error"
+      }
+    },
+    {
+      "files": ["src/ui/**"],
+      "rules": {
+        "revview-ui/use-shared-controls": "off"
+      }
+    }
+  ]
 }

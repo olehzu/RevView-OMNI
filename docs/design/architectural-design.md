@@ -393,7 +393,7 @@ The pull request gate runs formatting, lint, and type checks before tests and th
 | Python module docstring check | Requires a nonempty module docstring in every repository Python file, including private modules and package initializers. | `python scripts/check_module_docstrings.py`, from `backend/` |
 | mypy | Checks Python type consistency before runtime. | `mypy app tests`, from `backend/` |
 | Prettier | Applies one frontend formatting policy; the gate checks it without writing changes. | `npm run format:check`, from `frontend/` |
-| oxlint | Checks frontend bug patterns and treats warnings as failures. | `npm run lint`, from `frontend/` |
+| oxlint | Checks frontend bug patterns and use of shared JSX controls, and treats warnings as failures. | `npm run lint`, from `frontend/` |
 | TypeScript compiler | Checks TypeScript and React types; also owns unused-variable reporting. | `npm run typecheck`, from `frontend/` |
 
 The team rejected ESLint for this setup because its proposed TypeScript integration did not support the project's compiler version, and rejected Biome as less familiar for handoff (PR #38). oxlint's overlapping `no-unused-vars` rule is disabled in [frontend/.oxlintrc.json](../../frontend/.oxlintrc.json); PR #38 records the reason: TypeScript remains responsible for that check.
@@ -414,6 +414,23 @@ No analyzer baseline is configured. If the team later introduces one for existin
 **Observed gate failure.** [Demo PR #39](https://github.com/olehzu/RevView-OMNI/pull/39), commit `a23f8e8`, deliberately references an undefined `gate_demo_status` in the health response. In [the backend job](https://github.com/olehzu/RevView-OMNI/actions/runs/42266990876/job/128061366391), formatting passed, Ruff reported `F821` at `app/main.py:9:23` and exited 1, and later backend checks were skipped. The frontend passed. GitHub reported the PR as merge-blocked, and the ruleset requires the failed backend check. Keep that PR unmerged for the studio demonstration.
 
 Shown in: [backend/pyproject.toml](../../backend/pyproject.toml), [frontend/package.json](../../frontend/package.json), [frontend/.oxlintrc.json](../../frontend/.oxlintrc.json), and [the workflow](../../.github/workflows/pull-request.yml).
+
+### 8.2.12 Frontend UI conventions
+
+Build Application and gallery views with the React primitives in [`frontend/src/ui/`](../../frontend/src/ui/) and the CSS custom properties in [`tokens.css`](../../frontend/src/ui/tokens.css).
+Reuse `Button` for actions, `Alert` for feedback, `Badge` for status text, and `Field` with `TextInput`, `Select`, or `TextArea` for labeled controls.
+Use semantic links for navigation and native checkbox, radio, file, and hidden inputs where those controls are needed.
+Keep API calls, domain labels, and mappings from workflow status to badge tone in the owning feature.
+Reuse semantic color, spacing, border, and focus tokens in feature CSS.
+Add a token or shared variant when it serves a reusable purpose and put feature-specific layout in the feature's styles.
+
+The required frontend lint job checks JSX for raw buttons, selects, textareas, and inputs that should use shared primitives.
+The rule is defined in [`ui-lint.mjs`](../../frontend/scripts/ui-lint.mjs) and allows native control markup inside `frontend/src/ui/`.
+Reviewers verify component choices, token use, accessibility, and layout using the frontend PR criteria.
+
+Before committing, run `npm run lint` from `frontend/` and update the [component gallery](../../frontend/src/gallery/Gallery.tsx) for shared components or variants that changed.
+Review the affected screens at desktop and narrow widths, including keyboard operation and visible focus.
+For workflows with loading, empty results, errors, disabled actions, or unavailable integration evidence, verify the applicable states and record the evidence or any verification gaps in the PR.
 
 ## 9. Architecture Decisions
 
