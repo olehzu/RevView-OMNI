@@ -11,12 +11,19 @@ from typing import Any
 from openpyxl import Workbook
 from openpyxl.worksheet.worksheet import Worksheet
 
+from app.ass.criteria import item_columns
+from app.ass.models import SectionAssessment
+from app.cls.closure_models import ClosureContent
 from app.cls.errors import CHECKLIST_TEMPLATE, ExportTemplateUnavailable
 from app.rev.models import Category, Platform, ReviewPackage
 
 SVN_REPOSITORY = "SVN Repository:"
 JENKINS_TEST_BUILD = "Jenkins test build:"
 FILENAME = "Filename"
+# Closure's columns, found by their header-row labels (design/cls.md, Closure fields).
+REVIEWER = "Reviewer"
+REVIEW_DATE = "Review Date"
+REVIEWER_COMMENTS = "Reviewer Comments"
 
 # Columns of a file row; B and F onward stay blank (3a4, BR-author-owns-change-rationale).
 FILE_NAME, REPOSITORY_LINK, REVISION, LAST_AUTHOR = 1, 3, 4, 5
@@ -64,6 +71,21 @@ def _row(sheet: Worksheet, label: str, platform: Platform) -> int:
     return int(rows[0])
 
 
+def _column(sheet: Worksheet, header_row: int, label: str, platform: Platform) -> int:
+    """The column whose header-row cell reads ``label``, trimmed and ignoring case."""
+    columns = [
+        cell.column
+        for (cell,) in sheet.iter_cols(min_row=header_row, max_row=header_row)
+        if _same(cell.value, label)
+    ]
+    if len(columns) != 1:
+        raise ExportTemplateUnavailable(
+            CHECKLIST_TEMPLATE,
+            f'has {_count(columns)} "{label}" column on its {platform.value} tab',
+        )
+    return int(columns[0])
+
+
 def preselected_build_text(package: ReviewPackage) -> str:
     """The preselected Jenkins Build as ``#<number> <name> (<result>)``."""
     build = next(
@@ -79,21 +101,35 @@ class ChecklistWriter:
         """Use the SVN adapter's link builder for branch-root references."""
         self._link = repository_link
 
-    def write(self, package: ReviewPackage, workbook: Workbook) -> bytes:
-        """Fill the supplied workbook in place and return its XLSX bytes."""
+    def write(
+        self,
+        package: ReviewPackage,
+        workbook: Workbook,
+        closure: ClosureContent | None = None,
+    ) -> bytes:
+        """Fill the supplied workbook in place and return its XLSX bytes. With a
+        closure, each file row also gets its section's Reviewer, Review Date,
+        answers, and comment; without one, the output is export's."""
         for platform in Platform:
-            self._fill_tab(package, _tab(workbook, platform), platform)
+            self._fill_tab(package, _tab(workbook, platform), platform, closure)
         out = BytesIO()
         workbook.save(out)
         return out.getvalue()
 
     def _fill_tab(
-        self, package: ReviewPackage, sheet: Worksheet, platform: Platform
+        self,
+        package: ReviewPackage,
+        sheet: Worksheet,
+        platform: Platform,
+        closure: ClosureContent | None,
     ) -> None:
         """Validate the Platform tab and populate its evidence and Changed File rows."""
         repository_row = _row(sheet, SVN_REPOSITORY, platform)
         build_row = _row(sheet, JENKINS_TEST_BUILD, platform)
-        first_file_row = _row(sheet, FILENAME, platform) + 2
+        header_row = _row(sheet, FILENAME, platform)
+        first_file_row = header_row + 2
+        # Every tab's closure labels are checked, as export checks B1 and B3.
+        columns = _ClosureColumns.find(sheet, header_row, platform) if closure else None
 
         diffs = [d for d in package.diffs if d.platform == platform]
         if not diffs:
@@ -113,8 +149,66 @@ class ChecklistWriter:
         files = sorted(
             (f for d in diffs for f in d.changed_files), key=lambda f: f.path
         )
+        assessment = (
+            _section_assessment(closure, platform) if closure is not None else None
+        )
         for row, changed in enumerate(files, start=first_file_row):
             sheet.cell(row, FILE_NAME).value = changed.path.rsplit("/", 1)[-1]
             sheet.cell(row, REPOSITORY_LINK).value = changed.repository_link
             sheet.cell(row, REVISION).value = changed.revision
             sheet.cell(row, LAST_AUTHOR).value = changed.last_author
+            if columns is not None and assessment is not None:
+                columns.fill(sheet, row, assessment, changed.path)
+
+
+def _section_assessment(
+    closure: ClosureContent, platform: Platform
+) -> SectionAssessment | None:
+    """The section's one Section Assessment; closure's 2a check allows only one."""
+    return next((a for a in closure.assessments if a.platform == platform), None)
+
+
+class _ClosureColumns:
+    """Where closure writes on one tab; Author Response onward stays blank."""
+
+    def __init__(
+        self, reviewer: int, date: int, comments: int, items: list[tuple[str, int]]
+    ) -> None:
+        """Keep the closure columns found on one tab."""
+        self.reviewer = reviewer
+        self.date = date
+        self.comments = comments
+        self.items = items
+
+    @classmethod
+    def find(
+        cls, sheet: Worksheet, header_row: int, platform: Platform
+    ) -> "_ClosureColumns":
+        """Find each column by its label; the Checklist Items as ChecklistCriteria
+        finds them (design/ass.md), so an answer lands under the item it answered."""
+        return cls(
+            _column(sheet, header_row, REVIEWER, platform),
+            _column(sheet, header_row, REVIEW_DATE, platform),
+            _column(sheet, header_row, REVIEWER_COMMENTS, platform),
+            item_columns(sheet, platform),
+        )
+
+    def fill(
+        self, sheet: Worksheet, row: int, assessment: SectionAssessment, path: str
+    ) -> None:
+        """Write the assessment's answers and comment for the file the row lists."""
+        # Imported here: record.py imports this module (preselected_build_text).
+        from app.cls.record import organization_date
+
+        sheet.cell(row, self.reviewer).value = assessment.reviewer_identity
+        sheet.cell(row, self.date).value = organization_date(assessment.updated_at_utc)
+        entry = next((f for f in assessment.files if f.path == path), None)
+        answers = (
+            {name.casefold(): a.value for name, a in entry.answers.items()}
+            if entry
+            else {}
+        )
+        # Answers to items no longer in the template are not written (design/cls.md).
+        for name, column in self.items:
+            sheet.cell(row, column).value = answers.get(name.casefold())
+        sheet.cell(row, self.comments).value = entry.comment if entry else None

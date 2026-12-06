@@ -13,12 +13,15 @@ import {
 import type { AreaMessages } from "../errors";
 import type { JiraTicket } from "./tickets";
 
-/** "Notified" is set by UC-NOT-notify-reviewers; assessment needs it (design/ass.md). */
+/** "Notified" is set by UC-NOT-notify-reviewers; assessment needs it (design/ass.md).
+ * "Closure pending" and "Closed" are set by UC-CLS-close-review (design/cls.md). */
 export type ReviewPackageStatus =
   | "In preparation"
   | "Materials assembled"
   | "Pending build validation"
-  | "Notified";
+  | "Notified"
+  | "Closure pending"
+  | "Closed";
 
 /** Whether an external system answered; `null` means it was not asked yet. */
 export type Evidence = "available" | "unavailable" | null;
@@ -113,6 +116,8 @@ const STATUSES: readonly unknown[] = [
   "Materials assembled",
   "Pending build validation",
   "Notified",
+  "Closure pending",
+  "Closed",
 ];
 const EVIDENCE: readonly unknown[] = ["available", "unavailable", null];
 
