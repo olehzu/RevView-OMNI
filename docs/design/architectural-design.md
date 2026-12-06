@@ -315,6 +315,12 @@ Hosting and operating constraints remain unanswered in [OI-18](../requirements/O
 
 ## 8. Crosscutting Concepts
 
+**Synthetic demo identity exception (2026-12-05):** Ethan reports team agreement
+to use Supabase Auth temporarily, with sign-in/sign-out and access restricted to
+one configured shared test user. [Identity design](identity.md) defines the
+guard, Author identity and session behavior. It supersedes deferred-auth notes
+for the demo only. Corporate identity and `OI-23` remain open.
+
 _[arc42 leaves this section an open list of concepts. This template fixes its first entry, 8.1 Security, because Checkpoint 1 asks for the trust boundary; 8.2 holds every other concept.]_
 
 ### 8.1 Security

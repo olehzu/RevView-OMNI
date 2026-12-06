@@ -115,4 +115,12 @@ One row tracks each of the eight use cases and each of the three functional requ
 
 ## Maintaining the matrix
 
+**Demo authentication (2026-12-05):** `SEC-authenticated-access` has a
+[Supabase demo design](design/identity.md), with API protection and
+[backend authentication tests](../backend/tests/test_identity.py), plus
+[frontend session tests](../frontend/src/auth/session.test.ts). Only the shared
+test account may use the synthetic workspace. Real-provider and deployed-browser
+verification await project configuration; corporate identity remains `OI-23`.
+This does not mark any use case or production authentication fully verified.
+
 When a requirement is implemented, update its Design, Code, and Tests links in the same pull request. Record verification evidence separately from build completion and keep failed or unexecuted checks visible. When source requirements change, rerun the feature coverage, rule citation, and requirement-row checks before updating the last-checked date.

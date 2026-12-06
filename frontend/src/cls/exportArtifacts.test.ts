@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { API_UNREACHABLE, type ApiError, type Fetch } from "../api";
 import { messageFor } from "../errors";
+import { getSession, setSession } from "../auth/session";
 import type { ReviewPackage, ReviewPackageStatus } from "../rev/reviewPackage";
 import {
   canExport,
@@ -147,7 +148,51 @@ describe("export error messages", () => {
 });
 
 describe("downloadFile (step 5)", () => {
+  afterEach(() => {
+    setSession(null);
+    vi.unstubAllGlobals();
+  });
   const NAME = "TKT-1001 Review Checklist.xlsx";
+
+  it("authenticates the real download path and preserves the file bytes", async () => {
+    setSession({ access_token: "synthetic-token", user_id: "demo" });
+    const bytes = new Uint8Array([0, 255, 128, 65]);
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) =>
+        new Response(bytes),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await downloadFile("rev-1001", NAME, "2041");
+    expect(
+      new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get("Authorization"),
+    ).toBe("Bearer synthetic-token");
+    expect(result.ok).toBe(true);
+    if (result.ok)
+      expect(new Uint8Array(await result.data.arrayBuffer())).toEqual(bytes);
+  });
+
+  it("clears an expired session when the real download path returns 401", async () => {
+    setSession({ access_token: "expired", user_id: "demo" });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              error: {
+                code: "AUTH_REJECTED",
+                message: "Sign in",
+                source: null,
+              },
+            }),
+            { status: 401 },
+          ),
+      ),
+    );
+    const result = await downloadFile("rev-1001", NAME, "2041");
+    expect(result.ok).toBe(false);
+    expect(getSession()).toBeNull();
+  });
 
   function file(status: number, body: BodyInit): Fetch & { calls: string[] } {
     const calls: string[] = [];

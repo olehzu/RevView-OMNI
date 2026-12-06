@@ -8,6 +8,10 @@ including the SVN sandbox, `svnmucc`, smoke checks, redeployment, and reset beha
 
 ## Run it locally
 
+Configure [Supabase demo authentication](docs/supabase-demo.md) before starting
+the backend. Its three authentication environment variables are required; there
+is no anonymous fallback. Tests use isolated synthetic identity fixtures.
+
 Backend (Python 3.13), from `backend/`:
 
 ```
