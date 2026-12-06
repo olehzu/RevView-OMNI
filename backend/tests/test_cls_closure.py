@@ -5,8 +5,14 @@ the SYN-1 Synthetic Data: one shared file, three alpha files, build #57) and a f
 SVN fake (section 8.2.10).
 """
 
+import logging
+import shutil
 import subprocess
 import sys
+import threading
+import time
+from collections.abc import Iterator
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
@@ -15,8 +21,11 @@ from typing import Any
 import docx
 import pytest
 from docx.document import Document as DocxDocument
+from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 
+from app.ass.criteria import ChecklistCriteria
+from app.ass.identity import caller_identity
 from app.ass.models import (
     AuthorPosition,
     ComplianceAnswer,
@@ -26,6 +35,14 @@ from app.ass.models import (
     SectionAssessment,
     SectionResult,
 )
+from app.ass.router import get_clock
+from app.cls import export as export_module
+from app.cls.closure import (
+    CLOSURE_PENDING,
+    REVIEW_CLOSED,
+    CloseRequest,
+    ClosureService,
+)
 from app.cls.closure_models import (
     ClosureContent,
     ClosureRecord,
@@ -33,13 +50,22 @@ from app.cls.closure_models import (
     FindingSummary,
 )
 from app.cls.export import ExportService, known_diff_names
+from app.cls.router import closer_identity, get_closure_clock, get_export_settings
 from app.cls.settings import ExportSettings
 from app.cls.templates import TemplateStore
 from app.errors import AppError
 from app.integration.svn import FakeSvnAdapter
+from app.main import app
 from app.rev import fixtures
-from app.rev.models import AuditEvent, Platform, ReviewPackage, ReviewPackageStatus
+from app.rev.models import (
+    AuditEvent,
+    MissingMaterial,
+    Platform,
+    ReviewPackage,
+    ReviewPackageStatus,
+)
 from app.rev.repository import ReviewPackageRepository
+from app.rev.router import get_repository, get_svn_adapter
 
 REVIEW_ID = fixtures.NOTIFIED_REVIEW_ID
 TICKET = fixtures.JIRA_TICKET_KEY  # "SYN-1"
@@ -664,3 +690,750 @@ def test_without_a_closure_the_record_is_exports(templates: ExportSettings) -> N
         texts[texts.index("Notes") + 1]
         == template_texts[template_texts.index("Notes") + 1]
     )
+
+
+# --- Through the API (design/cls.md, Tests: Close …) ---
+
+BASE = f"/api/v1/review-packages/{REVIEW_ID}"
+CLOSE = f"{BASE}/closure"
+REQUESTED_AT = datetime(2027, 2, 10, 16, 2, 11, tzinfo=UTC)
+ATTEMPT_AT = datetime(2027, 2, 10, 16, 2, 13, tzinfo=UTC)
+REVIEWER = "Synthetic Reviewer"
+
+
+class Clock:
+    """A settable clock (section 8.2.2): each read returns the next queued time."""
+
+    def __init__(self, *times: datetime) -> None:
+        """Queue the times; the last one repeats."""
+        self.times = list(times)
+
+    def __call__(self) -> datetime:
+        """Return the next queued time."""
+        return self.times.pop(0) if len(self.times) > 1 else self.times[0]
+
+
+@dataclass
+class World:
+    """The API over a fresh store, SVN fake, templates, clock, and caller."""
+
+    client: TestClient
+    repository: ReviewPackageRepository
+    svn: FakeSvnAdapter
+    settings: ExportSettings
+    items: list[str]
+    clock: Clock
+    reviewer: list[str]
+    closer: list[str]
+
+    def assess(
+        self,
+        platform: str,
+        result: str | None = "pass",
+        reason: str | None = None,
+        reviewer: str = REVIEWER,
+    ) -> None:
+        """Save a complete grid with ``result`` as ``reviewer`` (UC-ASS-assess)."""
+        self.reviewer[0] = reviewer
+        paths = ALPHA_FILES if platform == "alpha" else [SHARED_FILE]
+        section = self.client.get(f"{BASE}/review-sections/{platform}").json()["data"]
+        version = next(
+            (
+                a["version"]
+                for a in section["assessments"]
+                if a["reviewer_identity"] == reviewer
+            ),
+            0,
+        )
+        response = self.client.put(
+            f"{BASE}/review-sections/{platform}/assessment",
+            json={
+                "files": [
+                    {"path": p, "answers": {i: "Y" for i in self.items}} for p in paths
+                ],
+                "result": result,
+                "reason": reason,
+                "version": version,
+            },
+        )
+        assert response.status_code == 200, response.json()
+        self.reviewer[0] = REVIEWER
+
+    def assess_all(self) -> None:
+        """Both sections pass, one Reviewer each."""
+        self.assess("shared")
+        self.assess("alpha")
+
+    def finding(self, position: str | None = None) -> str:
+        """Record a finding on alpha; the Author concurs or disputes if given."""
+        response = self.client.post(
+            f"{BASE}/findings", json={"platform": "alpha", "description": "Synthetic."}
+        )
+        assert response.status_code == 201, response.json()
+        finding_id = str(response.json()["data"]["finding_id"])
+        if position is not None:
+            answered = self.client.put(
+                f"{BASE}/findings/{finding_id}/author-response",
+                json={"position": position, "text": "Synthetic reply.", "version": 1},
+            )
+            assert answered.status_code == 200, answered.json()
+        return finding_id
+
+    def seen(self) -> dict[str, Any]:
+        """What the closer's page shows, read as the Closure panel reads it."""
+        sections = self.client.get(f"{BASE}/review-sections").json()["data"]
+        findings = self.client.get(f"{BASE}/findings").json()["data"]
+        return {
+            "findings": [
+                {"finding_id": f["finding_id"], "version": f["version"]}
+                for f in findings["findings"]
+            ],
+            "sections": [
+                {
+                    "platform": s["platform"],
+                    "reviewer_identity": a["reviewer_identity"],
+                    "state": a["state"],
+                }
+                for s in sections["sections"]
+                for a in s["assessments"]
+            ],
+        }
+
+    def close(self, seen: dict[str, Any] | None = None, **body: Any) -> Any:
+        """Close from "Notified" with the page's current ``seen``."""
+        body["seen"] = self.seen() if seen is None else seen
+        return self.client.post(CLOSE, json=body)
+
+    def retry(self, **body: Any) -> Any:
+        """Retry from "Closure pending", with no body unless one is given."""
+        return self.client.post(CLOSE, json=body) if body else self.client.post(CLOSE)
+
+    def status(self) -> str:
+        """The stored package's status."""
+        return str(_status(self.repository))
+
+    def events(self, *actions: str) -> list[AuditEvent]:
+        """The review's Audit Events with these actions."""
+        return [e for e in self.repository.audit_events() if e.action in actions]
+
+
+@pytest.fixture
+def world(
+    templates: ExportSettings, items: list[str], tmp_path: Path
+) -> Iterator[World]:
+    """Wire a fresh store, SVN fake, template copies, clock, and callers in."""
+    assert templates.checklist_template and templates.record_template
+    checklist = shutil.copy(templates.checklist_template, tmp_path)
+    record = shutil.copy(templates.record_template, tmp_path)
+    repository = _store()
+    svn = FakeSvnAdapter(branches={}, link_base="https://svn.example.invalid/repo")
+    w = World(
+        TestClient(app, raise_server_exceptions=False),
+        repository,
+        svn,
+        ExportSettings(str(checklist), str(record)),
+        items,
+        Clock(REQUESTED_AT, ATTEMPT_AT),
+        [REVIEWER],
+        [CLOSER],
+    )
+    app.dependency_overrides[get_repository] = lambda: repository
+    app.dependency_overrides[get_svn_adapter] = lambda: w.svn
+    app.dependency_overrides[get_export_settings] = lambda: w.settings
+    app.dependency_overrides[get_clock] = lambda: lambda: NOW
+    app.dependency_overrides[get_closure_clock] = lambda: w.clock
+    app.dependency_overrides[caller_identity] = lambda: w.reviewer[0]
+    app.dependency_overrides[closer_identity] = lambda: w.closer[0]
+    yield w
+    for dependency in (
+        get_repository,
+        get_svn_adapter,
+        get_export_settings,
+        get_clock,
+        get_closure_clock,
+        caller_identity,
+        closer_identity,
+    ):
+        app.dependency_overrides.pop(dependency, None)
+
+
+def _error(response: Any, status: int, code: str) -> str:
+    """Assert the envelope's error and return its message."""
+    assert response.status_code == status, response.json()
+    error = response.json()["error"]
+    assert error["code"] == code
+    return str(error["message"])
+
+
+def _unchanged(w: World) -> None:
+    """Refused before the freeze: "Notified", no record, no event, no commit."""
+    assert w.status() == "Notified"
+    assert w.repository.closure(REVIEW_ID) is None
+    assert w.events(CLOSURE_PENDING, REVIEW_CLOSED) == []
+    assert w.svn.commits == []
+
+
+def _pending(w: World) -> None:
+    """After the freeze, a 4a failure: "Closure pending", the outcome kept."""
+    assert w.status() == "Closure pending"
+    record = w.repository.closure(REVIEW_ID)
+    assert record is not None
+    assert record.status == ReviewPackageStatus.CLOSURE_PENDING
+    assert record.revision is None
+    assert len(w.events(CLOSURE_PENDING)) == 1
+    assert w.events(REVIEW_CLOSED) == []
+
+
+def test_close_main_flow_retains_the_evidence_and_closes(world: World) -> None:
+    """UC-CLS-close-review main, steps 1-5."""
+    world.assess_all()
+
+    response = world.close(final_status="pass")
+
+    assert response.status_code == 200, response.json()
+    data = response.json()["data"]
+    assert data["status"] == "Closed"
+    assert data["final_status"] == "pass"
+    assert data["disposition"] is None
+    assert data["closed_by"] == CLOSER
+    assert data["requested_at_utc"] == "2027-02-10T16:02:11Z"
+    assert data["closed_at_utc"] == "2027-02-10T16:02:13Z"
+    assert data["findings_summary"] == {
+        "counts": {"open": 0, "concurred": 0, "disputed": 0},
+        "findings": [],
+    }
+    assert len(world.svn.commits) == 1
+    commit = world.svn.commits[0]
+    assert commit.folder == f"reviews/{TICKET}"
+    assert commit.message == f"Close review {REVIEW_ID} for {TICKET}"
+    assert list(commit.files) == [
+        CHECKLIST_FILE,
+        RECORD_FILE,
+        f"{TICKET}-shared-tools.diff",
+        f"{TICKET}-alpha-code.diff",
+        f"{TICKET}-alpha-tests.diff",
+    ]
+    assert data["folder"] == f"reviews/{TICKET}"
+    assert data["folder_link"] == f"https://svn.example.invalid/repo/reviews/{TICKET}"
+    assert data["revision"] == commit.revision
+    assert data["files"] == list(commit.files)
+    assert world.status() == "Closed"
+    pending, closed = world.events(CLOSURE_PENDING, REVIEW_CLOSED)
+    assert (pending.action, pending.actor_identity, pending.result) == (
+        CLOSURE_PENDING,
+        CLOSER,
+        "pass",
+    )
+    assert pending.occurred_at_utc == REQUESTED_AT
+    assert (closed.action, closed.actor_identity, closed.result) == (
+        REVIEW_CLOSED,
+        CLOSER,
+        f"pass r{commit.revision}",
+    )
+    assert closed.occurred_at_utc == ATTEMPT_AT
+    assert world.client.get(CLOSE).json()["data"] == data
+
+
+def test_the_committed_documents_hold_the_answers_and_outcome(world: World) -> None:
+    """POST-2: the commit alone holds the final record."""
+    world.assess_all()
+    world.close(final_status="pass")
+
+    files = world.svn.commits[0].files
+    row = _rows(files[CHECKLIST_FILE], "Alpha")[0]
+    assert row[5:17] == [REVIEWER, "2027-02-10", *["Y"] * 10]
+    texts = [p.text for p in _document(files[RECORD_FILE]).paragraphs]
+    assert texts[texts.index("Notes") + 1] == (
+        f"Final review outcome: pass. Closed by {CLOSER} on 2027-02-10."
+    )
+
+
+@pytest.mark.parametrize(
+    ("setup", "blocking"),
+    [
+        ("unassessed", "alpha: unassessed"),
+        ("in progress", "alpha: in progress"),
+        ("deferred", "alpha: deferred"),
+        ("several", "alpha: assessed by several Reviewers"),
+    ],
+)
+def test_close_2a_an_unresolved_section_blocks_closure(
+    world: World, setup: str, blocking: str
+) -> None:
+    """Close 2a: named, and nothing changes (2a1)."""
+    world.assess("shared")
+    if setup == "in progress":
+        world.assess("alpha", result=None)
+    elif setup == "deferred":
+        world.assess("alpha", result="deferred", reason="Waiting on a rebuild.")
+    elif setup == "several":
+        world.assess("alpha")
+        world.assess("alpha", reviewer="Synthetic Reviewer 2")
+    events_before = world.repository.audit_events()
+
+    response = world.close(final_status="pass")
+
+    assert _error(response, 409, "CLOSURE_SECTIONS_INCOMPLETE") == blocking
+    _unchanged(world)
+    assert world.repository.audit_events() == events_before
+
+
+@pytest.mark.parametrize(
+    ("position", "body"),
+    [
+        (None, {"final_status": "pass", "disposition": "Accepted."}),
+        ("dispute", {"final_status": "pass", "disposition": "Accepted."}),
+        (None, {"final_status": "closed-with-findings"}),
+        (None, {"final_status": "closed-with-findings", "disposition": "   "}),
+        (None, {"final_status": "accepted"}),
+        (None, {}),
+    ],
+)
+def test_close_3a_refuses_an_outcome_the_findings_do_not_allow(
+    world: World, position: str | None, body: dict[str, Any]
+) -> None:
+    """Close 3a: pass, or no disposition, while a finding is open or disputed."""
+    world.assess_all()
+    world.finding(position)
+
+    _error(world.close(**body), 422, "CLOSURE_INVALID")
+
+    _unchanged(world)
+
+
+@pytest.mark.parametrize("final_status", ["closed-with-findings", "fail"])
+def test_close_3a_with_a_disposition_closes_and_records_the_findings(
+    world: World, final_status: str
+) -> None:
+    """3a1 and 3a2: closed with formal disposition, each finding with its status."""
+    world.assess_all()
+    world.finding("concur")
+    world.finding("dispute")
+
+    response = world.close(final_status=final_status, disposition=" F-2 accepted. ")
+
+    assert response.status_code == 200, response.json()
+    data = response.json()["data"]
+    assert data["disposition"] == "F-2 accepted."
+    assert data["findings_summary"] == {
+        "counts": {"open": 0, "concurred": 1, "disputed": 1},
+        "findings": [
+            {
+                "finding_id": "F-1",
+                "platform": "alpha",
+                "resolution_status": "concurred",
+                "author_position": "concur",
+            },
+            {
+                "finding_id": "F-2",
+                "platform": "alpha",
+                "resolution_status": "disputed",
+                "author_position": "dispute",
+            },
+        ],
+    }
+    rows = _findings_rows(_document(world.svn.commits[0].files[RECORD_FILE]))
+    assert rows[0][1].endswith("Status: concurred. Author: concur.")
+    assert rows[1][1].endswith("Status: disputed. Author: dispute.")
+
+
+def test_close_3a_a_concurred_finding_allows_pass_without_disposition(
+    world: World,
+) -> None:
+    """``concurred`` counts as addressed (OI-69, provisional)."""
+    world.assess_all()
+    world.finding("concur")
+
+    assert world.close(final_status="pass").status_code == 200
+
+
+def _drop_label(path: str, kind: str) -> None:
+    """Remove one closure label from a template copy."""
+    if kind == "Reviewer":
+        workbook = load_workbook(path)
+        for title in workbook.sheetnames:
+            if title.startswith("Review Data - "):
+                workbook[title]["F5"].value = None
+        workbook.save(path)
+        return
+    document = docx.Document(path)
+    if kind == "Notes":
+        for paragraph in document.paragraphs:
+            if paragraph.text == "Notes":
+                paragraph.text = "Remarks"
+    else:
+        for table in document.tables:
+            if table.rows[0].cells[0].text == "#":
+                table.rows[0].cells[0].text = "No."
+    document.save(path)
+
+
+@pytest.mark.parametrize(
+    ("failure", "status", "code"),
+    [
+        ("svn down", 503, "SVN_UNAVAILABLE"),
+        ("svn refuses", 502, "SVN_COMMIT_FAILED"),
+        ("record template missing", 503, "EXPORT_TEMPLATE_UNAVAILABLE"),
+        ("Notes", 503, "EXPORT_TEMPLATE_UNAVAILABLE"),
+        ("findings header", 503, "EXPORT_TEMPLATE_UNAVAILABLE"),
+        ("Reviewer", 503, "EXPORT_TEMPLATE_UNAVAILABLE"),
+        ("writer raises", 500, "EXPORT_GENERATION_FAILED"),
+    ],
+)
+def test_close_4a_leaves_closure_pending_and_a_retry_closes(
+    world: World,
+    monkeypatch: pytest.MonkeyPatch,
+    failure: str,
+    status: int,
+    code: str,
+) -> None:
+    """Close 4a and retry: the outcome is kept; a retry with no body finishes it."""
+    world.assess_all()
+    world.finding("dispute")
+    good_svn, good_settings = world.svn, world.settings
+    checklist, record = good_settings.checklist_template, good_settings.record_template
+    assert checklist and record
+    path = checklist if failure == "Reviewer" else record
+    original = Path(path).read_bytes()
+    if failure == "svn down":
+        world.svn = FakeSvnAdapter(branches={}, fail_on={"commit_files"})
+    elif failure == "svn refuses":
+        world.svn = FakeSvnAdapter(branches={}, refuse_on={"commit_files"})
+    elif failure == "record template missing":
+        world.settings = ExportSettings(checklist, "missing.docx")
+    elif failure == "writer raises":
+
+        def broken(*_: Any, **__: Any) -> bytes:
+            """Fail as a writer bug would."""
+            raise RuntimeError("synthetic writer failure")
+
+        monkeypatch.setattr(export_module.RecordWriter, "write", broken)
+    else:
+        _drop_label(path, failure)
+
+    response = world.close(final_status="fail", disposition="Fix in TKT-1044.")
+
+    _error(response, status, code)
+    _pending(world)
+    world.svn, world.settings = good_svn, good_settings
+    monkeypatch.undo()
+    Path(path).write_bytes(original)
+    retried = world.retry()
+    assert retried.status_code == 200, retried.json()
+    assert retried.json()["data"]["final_status"] == "fail"
+    assert world.status() == "Closed"
+    assert len(world.events(REVIEW_CLOSED)) == 1
+    document = _document(world.svn.commits[-1].files[RECORD_FILE])
+    texts = [p.text for p in document.paragraphs]
+    assert "Disposition: Fix in TKT-1044." in texts[texts.index("Notes") + 1]
+
+
+def test_close_refused_before_the_freeze_when_export_data_is_missing(
+    world: World,
+) -> None:
+    """Export's data checks first: a Changed File without a Revision."""
+    world.assess_all()
+    package = world.repository.get(REVIEW_ID)
+    assert package is not None
+    missing = [MissingMaterial(path=SHARED_FILE, missing="revision")]
+    world.repository.save(package.model_copy(update={"missing": missing}))
+
+    _error(world.close(final_status="pass"), 409, "EXPORT_INCOMPLETE")
+
+    _unchanged(world)
+
+
+@pytest.mark.parametrize("change", ["finding recorded", "section result changed"])
+def test_close_refused_as_stale_when_the_page_is_out_of_date(
+    world: World, change: str
+) -> None:
+    """Section 8.2.8: what the page showed differs from what is stored."""
+    world.assess_all()
+    seen = world.seen()
+    if change == "finding recorded":
+        world.finding()
+    else:
+        world.assess("alpha", result="fail")
+
+    response = world.close(seen=seen, final_status="fail", disposition="x")
+
+    _error(response, 409, "CLOSURE_STALE")
+    _unchanged(world)
+
+
+def test_close_refused_when_no_template_is_configured(world: World) -> None:
+    """The Checklist Items cannot be read: the review stays "Notified"."""
+    world.assess_all()
+    seen = world.seen()
+    world.settings = ExportSettings()
+
+    response = world.close(seen=seen, final_status="pass")
+
+    _error(response, 503, "REVIEW_TEMPLATE_UNAVAILABLE")
+    _unchanged(world)
+
+
+def test_close_refused_for_a_package_with_no_review_sections(world: World) -> None:
+    """Never closed with nothing assessed (BR-reviewer-assessment-based-on-checklist)."""
+    package = world.repository.get(REVIEW_ID)
+    assert package is not None
+    world.repository.save(package.model_copy(update={"review_checklist": None}))
+
+    response = world.close(final_status="pass")
+
+    assert _error(response, 409, "CLOSURE_SECTIONS_INCOMPLETE") == "no Review Sections"
+    _unchanged(world)
+
+
+def test_a_pass_whose_template_gained_an_item_reads_in_progress(world: World) -> None:
+    """Completeness is judged against the template's current Checklist Items."""
+    world.assess_all()
+    assert world.settings.checklist_template is not None
+    workbook = load_workbook(world.settings.checklist_template)
+    for title in workbook.sheetnames:
+        if title.startswith("Review Data - "):
+            workbook[title].cell(6, 17).value = "A new synthetic item"
+    workbook.save(world.settings.checklist_template)
+
+    response = world.close(final_status="pass")
+
+    message = _error(response, 409, "CLOSURE_SECTIONS_INCOMPLETE")
+    assert message == "shared: in progress; alpha: in progress"
+    _unchanged(world)
+
+
+class SlowSvn(FakeSvnAdapter):
+    """Holds each commit long enough for a second retry to reach the lock."""
+
+    def commit_files(self, *args: Any, **kwargs: Any) -> str:
+        """Commit after a pause."""
+        time.sleep(0.3)
+        return super().commit_files(*args, **kwargs)
+
+
+def _closure_service(w: World) -> ClosureService:
+    """The service as the route builds it, for calls from two threads."""
+    templates = TemplateStore(w.settings)
+    return ClosureService(
+        w.repository,
+        ExportService(w.repository, templates, w.svn, w.settings.prefix),
+        ChecklistCriteria(templates),
+        w.clock,
+    )
+
+
+def test_close_two_retries_at_once_give_one_commit(world: World) -> None:
+    """Close, concurrency: one commit, one event, and the second refused; a retrier
+    is the event's actor while closed_by stays the person who captured it."""
+    world.assess_all()
+    world.svn = FakeSvnAdapter(branches={}, fail_on={"commit_files"})
+    _error(world.close(final_status="pass"), 503, "SVN_UNAVAILABLE")
+    world.svn = SlowSvn(branches={})
+    outcomes: list[Any] = []
+
+    def retry() -> None:
+        """Retry as another person, keeping the record or the error code."""
+        try:
+            service = _closure_service(world)
+            outcomes.append(
+                service.close(REVIEW_ID, "Synthetic Moderator", CloseRequest())
+            )
+        except AppError as exc:
+            outcomes.append(exc.code)
+
+    threads = [threading.Thread(target=retry) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert len(world.svn.commits) == 1
+    assert "REVIEW_NOT_CLOSABLE" in outcomes
+    record = next(o for o in outcomes if isinstance(o, ClosureRecord))
+    assert record.closed_by == CLOSER
+    (closed,) = world.events(REVIEW_CLOSED)
+    assert closed.actor_identity == "Synthetic Moderator"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"final_status": "pass"},
+        {"final_status": "fail", "disposition": "Something else."},
+        {"disposition": "Fix in TKT-1044."},
+    ],
+)
+def test_close_a_retry_cannot_change_the_outcome(
+    world: World, body: dict[str, Any]
+) -> None:
+    """Close, outcome fixed: nothing changes."""
+    world.assess_all()
+    world.svn = FakeSvnAdapter(branches={}, fail_on={"commit_files"})
+    world.close(final_status="fail", disposition="Fix in TKT-1044.")
+    world.svn = FakeSvnAdapter(branches={})
+
+    _error(world.retry(**body), 409, "CLOSURE_OUTCOME_FIXED")
+
+    _pending(world)
+    assert world.svn.commits == []
+
+
+def test_close_a_retry_with_the_same_outcome_is_accepted(world: World) -> None:
+    """The same body as captured, trimmed alike, is a retry."""
+    world.assess_all()
+    world.svn = FakeSvnAdapter(branches={}, fail_on={"commit_files"})
+    world.close(final_status="fail", disposition="Fix in TKT-1044.")
+    world.svn = FakeSvnAdapter(branches={})
+
+    response = world.retry(final_status="fail", disposition=" Fix in TKT-1044. ")
+
+    assert response.status_code == 200, response.json()
+
+
+@pytest.mark.parametrize("state", ["Closure pending", "Closed"])
+def test_close_freeze_refuses_every_assessment_and_finding_write(
+    world: World, state: str
+) -> None:
+    """Close, freeze: ass.md's writes need "Notified"."""
+    world.assess_all()
+    finding = world.finding()
+    if state == "Closure pending":
+        world.svn = FakeSvnAdapter(branches={}, fail_on={"commit_files"})
+    world.close(final_status="fail", disposition="x")
+    assert world.status() == state
+    findings = f"{BASE}/findings"
+
+    writes = [
+        world.client.put(
+            f"{BASE}/review-sections/alpha/assessment", json={"files": [], "version": 1}
+        ),
+        world.client.post(findings, json={"platform": "alpha", "description": "x"}),
+        world.client.patch(
+            f"{findings}/{finding}", json={"description": "y", "version": 1}
+        ),
+        world.client.put(
+            f"{findings}/{finding}/author-response",
+            json={"position": "concur", "text": "ok", "version": 1},
+        ),
+    ]
+
+    for response in writes:
+        _error(response, 409, "REVIEW_NOT_OPEN_FOR_ASSESSMENT")
+
+
+def test_close_removes_only_stale_diffs(world: World) -> None:
+    """Close, stale Diffs: one commit removes the beta Diff and keeps the others."""
+    folder = f"reviews/{TICKET}"
+    world.svn.folders[folder] = {
+        f"{TICKET}-beta-tests.diff": b"old",
+        f"{TICKET}-notes-v2.diff": b"n",
+        "notes.txt": b"t",
+    }
+    world.assess_all()
+
+    assert world.close(final_status="pass").status_code == 200
+
+    (commit,) = world.svn.commits
+    assert commit.removed == (f"{TICKET}-beta-tests.diff",)
+    listed = world.svn.list_files(folder)
+    assert f"{TICKET}-beta-tests.diff" not in listed
+    assert {f"{TICKET}-notes-v2.diff", "notes.txt"} <= set(listed)
+
+
+class ChangingFolder(FakeSvnAdapter):
+    """Lists a stale Diff that is gone by the time of the commit, once."""
+
+    def list_files(self, folder: str) -> list[str]:
+        """The first listing names a file someone has since removed."""
+        listed = super().list_files(folder)
+        if self.calls.count("list_files") == 1:
+            return [*listed, f"{TICKET}-beta-tests.diff"]
+        return listed
+
+
+def test_close_a_folder_that_changes_before_the_commit_is_4a_and_a_retry_works(
+    world: World,
+) -> None:
+    """The listing is stale, so svnmucc fails the removal; the retry lists again."""
+    world.svn = ChangingFolder(branches={})
+    world.assess_all()
+
+    _error(world.close(final_status="pass"), 503, "SVN_UNAVAILABLE")
+    _pending(world)
+
+    assert world.retry().status_code == 200
+    assert world.svn.commits[-1].removed == ()
+
+
+@pytest.mark.parametrize("status", ["Materials assembled", "In preparation"])
+def test_close_a_review_not_notified_is_not_closable(world: World, status: str) -> None:
+    """Close, not closable: named in the message."""
+    package = world.repository.get(REVIEW_ID)
+    assert package is not None
+    world.repository.save(package.model_copy(update={"status": status}))
+
+    message = _error(world.close(final_status="pass"), 409, "REVIEW_NOT_CLOSABLE")
+
+    assert status in message
+    assert world.repository.closure(REVIEW_ID) is None
+
+
+def test_close_a_closed_review_is_not_closable(world: World) -> None:
+    """Closing again, with or without a body, changes nothing."""
+    world.assess_all()
+    world.close(final_status="pass")
+
+    assert "Closed" in _error(world.retry(), 409, "REVIEW_NOT_CLOSABLE")
+    assert len(world.svn.commits) == 1
+
+
+def test_close_unknown_package_and_closure_never_started(world: World) -> None:
+    """Unknown id is 404; GET before any closure is CLOSURE_NOT_FOUND."""
+    unknown = "/api/v1/review-packages/rev-none/closure"
+    _error(world.client.post(unknown), 404, "REVIEW_PACKAGE_NOT_FOUND")
+    _error(world.client.get(unknown), 404, "REVIEW_PACKAGE_NOT_FOUND")
+    _error(world.client.get(CLOSE), 404, "CLOSURE_NOT_FOUND")
+
+
+def test_get_closure_returns_a_pending_record(world: World) -> None:
+    """GET /closure: the record while pending, with the commit's fields null."""
+    world.assess_all()
+    world.svn = FakeSvnAdapter(branches={}, fail_on={"commit_files"})
+    world.close(final_status="pass")
+
+    data = world.client.get(CLOSE).json()["data"]
+
+    assert data["status"] == "Closure pending"
+    fields = ("closed_at_utc", "folder", "folder_link", "revision", "files")
+    assert [data[k] for k in fields] == [None] * 5
+
+
+@pytest.mark.parametrize("state", ["Closure pending", "Closed"])
+def test_close_plain_export_is_refused_after_closure(world: World, state: str) -> None:
+    """Plain export never replaces closure's documents."""
+    world.assess_all()
+    if state == "Closure pending":
+        world.svn = FakeSvnAdapter(branches={}, fail_on={"commit_files"})
+    world.close(final_status="pass")
+    commits = len(world.svn.commits)
+
+    _error(world.client.post(f"{BASE}/export"), 409, "REVIEW_PACKAGE_NOT_EXPORTABLE")
+
+    assert len(world.svn.commits) == commits
+
+
+def test_the_closure_log_line_has_no_disposition_or_finding_text(
+    world: World, caplog: pytest.LogCaptureFixture
+) -> None:
+    """One line per attempt; never the disposition or descriptions (8.2.7)."""
+    world.assess_all()
+    world.finding("dispute")
+    caplog.set_level(logging.INFO, logger="app.cls.closure")
+
+    world.close(final_status="fail", disposition="Confidential disposition.")
+
+    lines = [r.getMessage() for r in caplog.records if r.name == "app.cls.closure"]
+    assert len(lines) == 1
+    assert "outcome=closed" in lines[0]
+    assert "Confidential" not in lines[0]
+    assert "Synthetic." not in lines[0]

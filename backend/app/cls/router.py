@@ -1,21 +1,28 @@
-"""The export and download endpoints for UC-CLS-export-review-artifacts (design/cls.md,
-API contract).
+"""The export and download endpoints for UC-CLS-export-review-artifacts, and the
+closure endpoints for UC-CLS-close-review (design/cls.md, API contract).
 
 The application boundary verifies the shared test identity and package ownership
 for the synthetic demo (design/identity.md, OI-48). Corporate sign-on remains OI-23.
 """
 
+from collections.abc import Callable
 from dataclasses import asdict
+from datetime import datetime
 from pathlib import PurePosixPath
 from typing import Annotated, Any
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Body, Depends, Query, Response
+from pydantic import BaseModel, Field
 
+from app.ass.criteria import ChecklistCriteria
+from app.cls.closure import CloseRequest, ClosureService, Seen, SeenSection
 from app.cls.export import ExportService
 from app.cls.settings import ExportSettings
 from app.cls.templates import TemplateStore
 from app.integration.svn import SvnAdapter
+from app.rev.clock import utc_now
+from app.rev.creation import SYNTHETIC_AUTHOR
 from app.rev.repository import ReviewPackageRepository
 from app.rev.router import get_repository, get_svn_adapter
 
@@ -84,3 +91,94 @@ def download_export_file(
         media_type=_CONTENT_TYPES.get(PurePosixPath(name).suffix.lower()),
         headers={"Content-Disposition": _attachment(name)},
     )
+
+
+def get_closure_clock() -> Callable[[], datetime]:
+    """Supply the replaceable UTC clock for closure (section 8.2.2)."""
+    return utc_now
+
+
+def closer_identity() -> str:
+    """The closer is the server-configured synthetic Author on the shared demo account
+    (design/cls.md, Implementation rules); "Moderator" becomes checkable once the
+    Identity component knows roles. Tests override it."""
+    return SYNTHETIC_AUTHOR
+
+
+def get_closure_service(
+    repository: Annotated[ReviewPackageRepository, Depends(get_repository)],
+    svn: Annotated[SvnAdapter, Depends(get_svn_adapter)],
+    settings: Annotated[ExportSettings, Depends(get_export_settings)],
+    clock: Annotated[Callable[[], datetime], Depends(get_closure_clock)],
+) -> ClosureService:
+    """Closure over Export's generation and commit and the template's Checklist
+    Items, from export's template settings."""
+    templates = TemplateStore(settings)
+    return ClosureService(
+        repository,
+        ExportService(repository, templates, svn, settings.prefix),
+        ChecklistCriteria(templates),
+        clock,
+    )
+
+
+class SeenFindingBody(BaseModel):
+    """A finding as the closer's page showed it."""
+
+    finding_id: str
+    version: int
+
+
+class SeenSectionBody(BaseModel):
+    """A saved assessment as the closer's page showed it."""
+
+    platform: str
+    reviewer_identity: str
+    state: str
+
+
+class SeenBody(BaseModel):
+    """What the closer's page showed (design/cls.md, Closure checks)."""
+
+    findings: list[SeenFindingBody] = Field(default_factory=list)
+    sections: list[SeenSectionBody] = Field(default_factory=list)
+
+
+class CloseReviewBody(BaseModel):
+    """From "Notified", the outcome and ``seen``; from "Closure pending", nothing."""
+
+    final_status: str | None = None
+    disposition: str | None = None
+    seen: SeenBody = Field(default_factory=SeenBody)
+
+
+@router.post("/{review_id}/closure")
+def close_review(
+    review_id: str,
+    service: Annotated[ClosureService, Depends(get_closure_service)],
+    closer: Annotated[str, Depends(closer_identity)],
+    body: Annotated[CloseReviewBody | None, Body()] = None,
+) -> dict[str, Any]:
+    """Close the review and retain its evidence, or retry retaining it (4a2)."""
+    given = body or CloseReviewBody()
+    request = CloseRequest(
+        final_status=given.final_status,
+        disposition=given.disposition,
+        seen=Seen(
+            findings=frozenset((f.finding_id, f.version) for f in given.seen.findings),
+            sections=frozenset(
+                SeenSection(s.platform, s.reviewer_identity, s.state)
+                for s in given.seen.sections
+            ),
+        ),
+    )
+    return {"data": service.close(review_id, closer, request).model_dump(mode="json")}
+
+
+@router.get("/{review_id}/closure")
+def get_closure(
+    review_id: str,
+    service: Annotated[ClosureService, Depends(get_closure_service)],
+) -> dict[str, Any]:
+    """The review's ClosureRecord, pending or closed."""
+    return {"data": service.get(review_id).model_dump(mode="json")}

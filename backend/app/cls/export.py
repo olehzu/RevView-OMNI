@@ -226,6 +226,7 @@ class ExportService:
         message: str,
         remove_stale: bool = False,
         before: Callable[[], None] | None = None,
+        after: Callable[["ExportResult"], None] | None = None,
     ) -> ExportResult:
         """Step 4: one commit of ``files`` to ``reviews/<ticket>``, one at a time per
         Application; success only once SVN confirms it (4a2).
@@ -238,6 +239,8 @@ class ExportService:
                 one of this Jira Ticket's nine Diff names and is not being written
                 (closure only; design/cls.md, Files and names).
             before: Run first inside the lock; raising stops the commit.
+            after: Run with the result inside the same lock hold, so a second
+                caller's ``before`` sees what it did (closure's "Closed").
 
         Raises:
             IntegrationUnavailable: SVN did not confirm the operation.
@@ -256,10 +259,13 @@ class ExportService:
                 revision = self._svn.commit_files(folder, files, message, remove)
             else:
                 revision = self._svn.commit_files(folder, files, message)
-        # Step 5.
-        return ExportResult(
-            folder, self._svn.repository_link(folder), revision, list(files)
-        )
+            # Step 5.
+            result = ExportResult(
+                folder, self._svn.repository_link(folder), revision, list(files)
+            )
+            if after is not None:
+                after(result)
+        return result
 
     def read_file(self, review_id: str, name: str, revision: int) -> bytes:
         """Read a committed review artifact from the package's SVN folder.
