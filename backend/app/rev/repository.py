@@ -6,6 +6,7 @@ from enum import StrEnum
 from threading import Lock
 
 from app.ass.models import ReviewComment, SectionAssessment
+from app.cls.closure_models import ClosureRecord
 from app.rev.models import AuditEvent, Platform, ReviewPackage, ReviewPackageStatus
 
 _AssessmentKey = tuple[str, Platform, str]
@@ -54,6 +55,25 @@ class CommentCreated:
     """The matching finding ids, when ``outcome`` is DUPLICATE."""
 
 
+@dataclass(frozen=True)
+class ClosureBegun:
+    """What ``begin_closure`` found and did."""
+
+    status: ReviewPackageStatus | None
+    """The package's status when the checks ran; ``None`` when there is no package.
+    Anything but "Closure pending" means nothing was saved."""
+    record: ClosureRecord | None = None
+    """The saved record, when the review moved to "Closure pending"."""
+
+
+ClosureDecision = Callable[
+    [ReviewPackage, list[SectionAssessment], list[ReviewComment]],
+    tuple[ClosureRecord, AuditEvent],
+]
+"""Closure's checks over the stored package, assessments, and findings (ordered by
+id). Returns the record and its Audit Event, or raises to refuse with nothing saved."""
+
+
 class ReviewPackageRepository:
     """Holds copies and inserts each change with its audit event atomically."""
 
@@ -62,6 +82,7 @@ class ReviewPackageRepository:
         self._packages: dict[str, ReviewPackage] = {}
         self._assessments: dict[_AssessmentKey, SectionAssessment] = {}
         self._comments: dict[_CommentKey, ReviewComment] = {}
+        self._closures: dict[str, ClosureRecord] = {}
         self._audit_events: list[AuditEvent] = []
         self._lock = Lock()
 
@@ -189,6 +210,66 @@ class ReviewPackageRepository:
             self._comments[key] = comment.model_copy(deep=True)
             self._audit_events.append(event.model_copy(deep=True))
             return CommentSave.SAVED
+
+    def begin_closure(self, review_id: str, decide: ClosureDecision) -> ClosureBegun:
+        """Steps 2-3 of UC-CLS-close-review in one lock hold (design/cls.md,
+        Implementation rules).
+
+        Only a "Notified" package is checked. ``decide`` sees the assessments and
+        findings as stored at that moment; if it returns, the record, the status
+        "Closure pending", and the event are saved together. Because assessment and
+        finding writes re-check "Notified" under this lock, none lands after the
+        freeze. If ``decide`` raises, nothing is saved.
+        """
+        with self._lock:
+            package = self._packages.get(review_id)
+            if package is None:
+                return ClosureBegun(None)
+            if package.status != ReviewPackageStatus.NOTIFIED:
+                return ClosureBegun(package.status)
+            assessments = [
+                a.model_copy(deep=True)
+                for a in self._assessments.values()
+                if a.review_id == review_id
+            ]
+            comments = sorted(
+                (
+                    c.model_copy(deep=True)
+                    for c in self._comments.values()
+                    if c.review_id == review_id
+                ),
+                key=lambda c: c.number,
+            )
+            record, event = decide(package.model_copy(deep=True), assessments, comments)
+            pending = ReviewPackageStatus.CLOSURE_PENDING
+            record = record.model_copy(update={"status": pending}, deep=True)
+            self._closures[review_id] = record
+            self._packages[review_id] = package.model_copy(update={"status": pending})
+            self._audit_events.append(event.model_copy(deep=True))
+            return ClosureBegun(pending, record.model_copy(deep=True))
+
+    def finish_closure(self, record: ClosureRecord, event: AuditEvent) -> bool:
+        """Step 5: save the commit's details, the status "Closed", and the event
+        together, only while the review is still "Closure pending"; else nothing."""
+        with self._lock:
+            package = self._packages.get(record.review_id)
+            if package is None or package.status != ReviewPackageStatus.CLOSURE_PENDING:
+                return False
+            closed = ReviewPackageStatus.CLOSED
+            self._closures[record.review_id] = record.model_copy(
+                update={"status": closed}, deep=True
+            )
+            self._packages[record.review_id] = package.model_copy(
+                update={"status": closed}
+            )
+            self._audit_events.append(event.model_copy(deep=True))
+            return True
+
+    def closure(self, review_id: str) -> ClosureRecord | None:
+        """The review's ClosureRecord, pending or closed; ``None`` if never begun."""
+        with self._lock:
+            record = self._closures.get(review_id)
+            return record.model_copy(deep=True) if record else None
 
     def audit_events(self) -> list[AuditEvent]:
         """Return copies of the stored audit events in insertion order."""

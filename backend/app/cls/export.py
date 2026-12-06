@@ -6,8 +6,9 @@ one SVN call, so a 2b, 3a, or 3b failure never reaches SVN.
 """
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
-from threading import Lock
+from threading import RLock
 
 from app.cls.checklist import ChecklistWriter
 from app.cls.errors import (
@@ -28,7 +29,8 @@ from app.rev.repository import ReviewPackageRepository
 logger = logging.getLogger(__name__)
 
 # One export at a time, so two clicks cannot interleave commits to one folder (8.2.8).
-_export_lock = Lock()
+# Reentrant, because ``export`` holds it around ``commit``, which takes it too.
+_export_lock = RLock()
 
 EXPORT_ROOT = "reviews"  # fixed by the use case, not a setting
 
@@ -56,6 +58,16 @@ def record_name(prefix: str, ticket: str) -> str:
 def diff_name(ticket: str, diff: Diff) -> str:
     """Build the Diff filename from the Jira Ticket key, Platform, and Category."""
     return f"{ticket}-{diff.platform.value}-{diff.category.value}.diff"
+
+
+def known_diff_names(ticket: str) -> set[str]:
+    """The nine Diff names ``<ticket>-<platform>-<category>.diff`` any package for this
+    Jira Ticket can produce (BR-review-nine-parts), built, not pattern-matched."""
+    return {
+        f"{ticket}-{platform.value}-{category.value}.diff"
+        for platform in Platform
+        for category in Category
+    }
 
 
 def _ticket_key_problem(key: str) -> str | None:
@@ -155,20 +167,33 @@ class ExportService:
         """Check eligibility, render both documents, and commit the documents and Diffs
         together.
         """
-        # Step 2: eligibility (2a), then both templates (2b).
+        # Step 2: eligibility (2a).
         package = self._repository.get(review_id)
         if package is None:
             raise ReviewPackageNotFound()
         if package.status != ReviewPackageStatus.MATERIALS_ASSEMBLED:
             raise ReviewPackageNotExportable(package.status)
+        # Steps 2-3: both templates (2b), the required data (3a), both documents (3b).
+        files = self.generate(package)
+        # Steps 4-5.
+        return self.commit(
+            package, files, f"Export review {review_id} for {package.jira_ticket_key}"
+        )
+
+    def generate(self, package: ReviewPackage) -> dict[str, bytes]:
+        """Open both templates (2b), check the required data (3a), and fill both
+        documents (3b), with no SVN call.
+
+        Returns:
+            The files in commit order: checklist, record, then Diffs in
+            Platform-then-Category order.
+        """
         workbook = self._templates.checklist()
         document = self._templates.record()
 
-        # Step 3: the required data (3a), then both documents (3b).
         _check_complete(package)
         ticket = package.jira_ticket_key
-        folder = f"{EXPORT_ROOT}/{ticket}"
-        folder_link = self._svn.repository_link(folder)
+        folder_link = self._svn.repository_link(f"{EXPORT_ROOT}/{ticket}")
         checklist = checklist_name(ticket)
         # The stored SVN-generated text, unchanged (BR-svn-diff-required).
         diffs = {
@@ -188,14 +213,49 @@ class ExportService:
             raise  # a label the template lacks is 2b, already named
         except Exception:  # noqa: BLE001 - any writer failure is 3b (design/cls.md)
             raise ExportGenerationFailed() from None
-        files |= diffs
+        return files | diffs
 
-        # Step 4: one commit; success only once SVN confirms it (4a2).
-        revision = self._svn.commit_files(
-            folder, files, f"Export review {review_id} for {ticket}"
-        )
+    def commit(
+        self,
+        package: ReviewPackage,
+        files: dict[str, bytes],
+        message: str,
+        remove_stale: bool = False,
+        before: Callable[[], None] | None = None,
+    ) -> ExportResult:
+        """Step 4: one commit of ``files`` to ``reviews/<ticket>``, one at a time per
+        Application; success only once SVN confirms it (4a2).
+
+        Args:
+            package: The Review Package whose folder receives the files.
+            files: The generated files, in commit order.
+            message: The SVN commit message.
+            remove_stale: Also delete, in the same commit, each listed file that is
+                one of this Jira Ticket's nine Diff names and is not being written
+                (closure only; design/cls.md, Files and names).
+            before: Run first inside the lock; raising stops the commit.
+
+        Raises:
+            IntegrationUnavailable: SVN did not confirm the operation.
+            IntegrationRefused: SVN explicitly refused the commit.
+        """
+        ticket = package.jira_ticket_key
+        folder = f"{EXPORT_ROOT}/{ticket}"
+        with _export_lock:
+            if before is not None:
+                before()
+            remove: list[str] = []
+            if remove_stale:
+                stale = known_diff_names(ticket) - set(files)
+                remove = [n for n in self._svn.list_files(folder) if n in stale]
+            if remove:
+                revision = self._svn.commit_files(folder, files, message, remove)
+            else:
+                revision = self._svn.commit_files(folder, files, message)
         # Step 5.
-        return ExportResult(folder, folder_link, revision, list(files))
+        return ExportResult(
+            folder, self._svn.repository_link(folder), revision, list(files)
+        )
 
     def read_file(self, review_id: str, name: str, revision: int) -> bytes:
         """Read a committed review artifact from the package's SVN folder.

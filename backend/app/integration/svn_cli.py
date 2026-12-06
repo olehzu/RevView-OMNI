@@ -21,7 +21,7 @@ import re
 import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import quote
@@ -251,16 +251,32 @@ class CliSvnAdapter:
             return False
         return True
 
+    def list_files(self, folder: str) -> list[str]:
+        """``svn list`` of ``folder``: its file names, sorted, without sub-folders
+        (which ``svn list`` marks with a trailing ``/``); empty when it does not exist."""
+        try:
+            output = self._svn("list", self._url(folder))
+        except _NotFound:
+            return []
+        return sorted(
+            line for line in output.splitlines() if line and not line.endswith("/")
+        )
+
     def commit_files(
-        self, folder: str, files: Mapping[str, bytes], message: str
+        self,
+        folder: str,
+        files: Mapping[str, bytes],
+        message: str,
+        remove: Collection[str] = (),
     ) -> str:
-        """One ``svnmucc`` commit: create the missing folders, then put every file.
+        """One ``svnmucc`` commit: create the missing folders, remove each name in
+        ``remove``, then put every file.
 
         ``svnmucc put`` reads each file's content from a file, so the files are written
         to a private temporary folder for the one call and deleted afterwards
         (design/cls.md, Implementation rules).
         """
-        check_commit_paths(folder, files)
+        check_commit_paths(folder, [*files, *remove])
         segments = folder.split("/")
         parents = ["/".join(segments[: i + 1]) for i in range(len(segments))]
         missing: list[str] = []
@@ -272,6 +288,8 @@ class CliSvnAdapter:
             actions: list[str] = []
             for parent in missing:
                 actions += ["mkdir", parent]
+            for name in remove:
+                actions += ["rm", f"{folder}/{name}"]
             for index, (name, content) in enumerate(files.items()):
                 source = Path(scratch) / str(index)
                 source.write_bytes(content)
