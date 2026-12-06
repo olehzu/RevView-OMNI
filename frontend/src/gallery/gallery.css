@@ -1,5 +1,3 @@
-@import "../ui/components.css";
-
 body:has(.component-gallery) {
   padding: 0;
   background: var(--ui-canvas);
@@ -52,38 +50,9 @@ body:has(.component-gallery) {
 }
 
 .gallery-brand {
-  display: flex;
-  align-items: center;
-  gap: 0.65rem;
+  align-self: flex-start;
   margin: 0 0.45rem 2.35rem;
-  font-size: 1rem;
-  font-weight: 780;
   text-decoration: none;
-}
-.gallery-brand-suffix {
-  color: var(--ui-muted);
-  font-weight: 550;
-}
-.gallery-mark {
-  display: grid;
-  place-content: center;
-  gap: 3px;
-  width: 2rem;
-  height: 2rem;
-  border-radius: 0.55rem;
-  background: var(--ui-accent);
-}
-.gallery-mark span {
-  display: block;
-  width: 0.8rem;
-  height: 3px;
-  background: white;
-  border-radius: 3px;
-  transform: skewX(-26deg);
-}
-.gallery-mark span + span {
-  width: 0.55rem;
-  background: #d6c3ff;
 }
 
 .gallery-sidebar nav {

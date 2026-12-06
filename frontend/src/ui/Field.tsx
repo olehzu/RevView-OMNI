@@ -59,3 +59,10 @@ export function Select({
 }: ComponentPropsWithoutRef<"select">) {
   return <select {...props} className={`ui-control ${className}`} />;
 }
+
+export function TextArea({
+  className = "",
+  ...props
+}: ComponentPropsWithoutRef<"textarea">) {
+  return <textarea {...props} className={`ui-control ${className}`} />;
+}

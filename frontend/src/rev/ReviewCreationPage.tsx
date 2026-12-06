@@ -1,3 +1,7 @@
+import { Badge } from "../ui/Badge";
+import { ticketStatusTone } from "./statusTone";
+import { Button } from "../ui/Button";
+import { Alert } from "../ui/Alert";
 import { type SubmitEvent, useState } from "react";
 import { type ApiError } from "../api";
 import { messageFor } from "../errors";
@@ -66,37 +70,45 @@ function ReviewCreationPage({
 
   return (
     <section aria-labelledby="create-review-heading">
-      <button type="button" onClick={onBack} disabled={busy}>
+      <Button variant="quiet" type="button" onClick={onBack} disabled={busy}>
         Back to dashboard
-      </button>
+      </Button>
       <h1 id="create-review-heading">Create review package</h1>
-      <h2>
-        {ticket.key}: {ticket.title}
-      </h2>
-      <dl className="facts">
-        <dt>Status</dt>
-        <dd>{ticket.status}</dd>
-        <dt>Owner</dt>
-        <dd>{ticket.owner}</dd>
-        <dt>Assignee</dt>
-        <dd>{ticket.assignee}</dd>
-        <dt>Priority</dt>
-        <dd>{ticket.priority}</dd>
-        <dt>Platforms</dt>
-        <dd>{ticket.platforms.join(", ")}</dd>
-        <dt>Last update</dt>
-        <dd>{formatTicketTime(ticket.updated_at)}</dd>
-        <dt>Description</dt>
-        <dd>{ticket.description || "No description provided."}</dd>
-      </dl>
+      <div className="workspace-panel">
+        <h2>
+          {ticket.key}: {ticket.title}
+        </h2>
+        <dl className="facts">
+          <dt>Status</dt>
+          <dd>
+            <Badge tone={ticketStatusTone(ticket.status)}>
+              {ticket.status}
+            </Badge>
+          </dd>
+          <dt>Owner</dt>
+          <dd>{ticket.owner}</dd>
+          <dt>Assignee</dt>
+          <dd>{ticket.assignee}</dd>
+          <dt>Priority</dt>
+          <dd>{ticket.priority}</dd>
+          <dt>Platforms</dt>
+          <dd>{ticket.platforms.join(", ")}</dd>
+          <dt>Last update</dt>
+          <dd>{formatTicketTime(ticket.updated_at)}</dd>
+          <dt>Description</dt>
+          <dd>{ticket.description || "No description provided."}</dd>
+        </dl>
+      </div>
 
       {error && (
-        <div className="error" role="alert">
-          <p>{error.message}</p>
+        <Alert tone="danger" announcement="assertive" title={error.message}>
           <small>{error.code}</small>
-        </div>
+        </Alert>
       )}
-      <form onSubmit={(event) => void create(event)}>
+      <form
+        className="create-review-form"
+        onSubmit={(event) => void create(event)}
+      >
         <fieldset>
           <legend>Platforms for this review</legend>
           {PLATFORM_ORDER.map((platform) => (
@@ -110,9 +122,14 @@ function ReviewCreationPage({
             </label>
           ))}
         </fieldset>
-        <button type="submit" disabled={busy || platforms.length === 0}>
+        <Button
+          variant="primary"
+          type="submit"
+          loading={busy}
+          disabled={platforms.length === 0}
+        >
           {busy ? "Creating…" : "Create"}
-        </button>
+        </Button>
       </form>
     </section>
   );

@@ -1,3 +1,6 @@
+import { Button } from "../ui/Button";
+import { Select, TextInput, TextArea } from "../ui/Field";
+import { Alert } from "../ui/Alert";
 import { useEffect, useState } from "react";
 import type { ApiError } from "../api";
 import { messageFor } from "../errors";
@@ -157,48 +160,61 @@ function SectionAssessmentPage({
 
   return (
     <>
-      <button type="button" onClick={() => onBack()} disabled={busy}>
+      <Button
+        variant="quiet"
+        type="button"
+        onClick={() => onBack()}
+        disabled={busy}
+      >
         Back to Review Sections
-      </button>
+      </Button>
       <h1>
         Review Section: {platform} ({reviewId})
       </h1>
 
       {errors.map((e, i) => (
-        <div className="error" role="alert" key={i}>
-          <p>{e.message}</p>
+        <Alert tone="danger" announcement="assertive" title={e.message} key={i}>
           <small>{e.code}</small>
           {offerReload && (
             <p>
-              <button type="button" onClick={() => void load()} disabled={busy}>
+              <Button type="button" onClick={() => void load()} disabled={busy}>
                 Reload
-              </button>
+              </Button>
             </p>
           )}
-        </div>
+        </Alert>
       ))}
 
       {view && (
-        <section aria-label="Review Section">
+        <section
+          className="workspace-panel assessment-panel"
+          aria-label="Review Section"
+        >
           {view.alerts.length > 0 && (
-            <div className="alert" role="alert">
+            <Alert
+              tone="warning"
+              announcement="assertive"
+              title="Some supporting material is missing or may be out of date."
+            >
+              {" "}
               <p>
-                Some supporting material is missing or may be out of date. Tell
-                the Author or ask for a correction before relying on it:
+                Tell the Author or ask for a correction before relying on it:
               </p>
               <ul>
                 {view.alerts.map((a, i) => (
                   <li key={i}>{a.detail}</li>
                 ))}
               </ul>
-            </div>
+            </Alert>
           )}
 
           {!editable && (
-            <p className="alert">
-              This review is &quot;{view.status}&quot;, so it is not open for
-              assessment. You can read it but not save.
-            </p>
+            <Alert
+              tone="warning"
+              title={`This review is "${view.status}", so it is not open for assessment.`}
+            >
+              You can read it but not save.
+            </Alert>
           )}
 
           <dl className="facts">
@@ -275,7 +291,7 @@ function SectionAssessmentPage({
                           gapSet.has(`${path}\n${item}`) ? "gap" : undefined
                         }
                       >
-                        <select
+                        <Select
                           aria-label={`${item}, ${path}`}
                           value={grid[path]?.[item] ?? ""}
                           disabled={!editable || busy}
@@ -287,11 +303,11 @@ function SectionAssessmentPage({
                               {a}
                             </option>
                           ))}
-                        </select>
+                        </Select>
                       </td>
                     ))}
                     <td>
-                      <input
+                      <TextInput
                         aria-label={`Reviewer comment, ${path}`}
                         value={comments[path] ?? ""}
                         disabled={!editable || busy}
@@ -314,7 +330,7 @@ function SectionAssessmentPage({
             })}
           </p>
 
-          <fieldset disabled={!editable || busy}>
+          <fieldset className="result-form" disabled={!editable || busy}>
             <legend>Section result</legend>
             <label>
               <input
@@ -338,46 +354,46 @@ function SectionAssessmentPage({
             ))}
             <label>
               Reason{result === "deferred" ? " (required for deferred)" : ""}
-              <textarea
+              <TextArea
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
               />
             </label>
           </fieldset>
 
-          <button
+          <Button
+            variant="primary"
             type="button"
             onClick={() => void save()}
             disabled={!editable || busy}
           >
             Save assessment
-          </button>
+          </Button>
 
           {saved && (
-            <div
-              className={saved.result_applied ? "notice" : "alert"}
-              role="status"
+            <Alert
+              tone={saved.result_applied ? "success" : "warning"}
+              announcement="polite"
+              title={
+                saved.result_applied
+                  ? `Saved: ${progressLabel(saved.progress)}.`
+                  : RESULT_NOT_APPLIED
+              }
             >
-              {saved.result_applied ? (
-                <p>Saved: {progressLabel(saved.progress)}.</p>
-              ) : (
-                <>
-                  <p>{RESULT_NOT_APPLIED}</p>
-                  <ul>
-                    {saved.gaps.map((g) => (
-                      <li key={`${g.path}\n${g.checklist_item}`}>
-                        <code>{g.path.split("/").pop()}</code>:{" "}
-                        {g.checklist_item}
-                      </li>
-                    ))}
-                  </ul>
-                </>
+              {!saved.result_applied && (
+                <ul>
+                  {saved.gaps.map((g) => (
+                    <li key={`${g.path}\n${g.checklist_item}`}>
+                      <code>{g.path.split("/").pop()}</code>: {g.checklist_item}
+                    </li>
+                  ))}
+                </ul>
               )}
               {(saved.assessment.state === "fail" ||
                 saved.assessment.state === "needs follow-up") && (
                 <p>The review now needs follow-up. Record a finding below.</p>
               )}
-            </div>
+            </Alert>
           )}
 
           {others.length > 0 && (

@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 import { Alert } from "../ui/Alert";
 import { Badge } from "../ui/Badge";
+import { Brand } from "../ui/Brand";
 import { Button } from "../ui/Button";
 import { Field, Select, TextInput } from "../ui/Field";
 import "./gallery.css";
@@ -214,13 +215,7 @@ export default function Gallery() {
       </a>
       <aside className="gallery-sidebar">
         <a className="gallery-brand" href="/?view=components">
-          <span className="gallery-mark" aria-hidden="true">
-            <span />
-            <span />
-          </span>
-          <span>
-            RevView<span className="gallery-brand-suffix">/OMNI</span>
-          </span>
+          <Brand />
         </a>
         <nav aria-label="Gallery sections">
           <span className="gallery-nav-label">Components</span>
