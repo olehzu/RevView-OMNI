@@ -55,6 +55,7 @@ class References:
 
 
 def finding_data(comment: ReviewComment) -> dict[str, Any]:
+    """Serialize the finding and its timestamps for the API."""
     return comment.model_dump(mode="json")
 
 
@@ -67,29 +68,35 @@ def _check_snapshot(current: ReviewComment, version: int) -> None:
 
 
 class FindingService:
+    """Manage findings, Author Responses, and their versioned audit history."""
+
     def __init__(
         self,
         repository: ReviewPackageRepository,
         criteria: ChecklistCriteria,
         clock: Callable[[], datetime],
     ) -> None:
+        """Use the supplied repository, checklist criteria reader, and clock."""
         self._repository = repository
         self._criteria = criteria
         self._clock = clock
 
     def _package(self, review_id: str) -> ReviewPackage:
+        """Load the Review Package or raise its stable lookup error."""
         package = self._repository.get(review_id)
         if package is None:
             raise ReviewPackageNotFound()
         return package
 
     def _now(self) -> datetime:
+        """Read the assessment clock and require a timezone-aware timestamp."""
         now = self._clock()
         if now.tzinfo is None:
             raise ValueError("The Review Assessment clock must return an aware time.")
         return now
 
     def _finding(self, review_id: str, finding_id: str) -> ReviewComment:
+        """Load a finding by ID within the requested Review Package."""
         for comment in self._repository.comments(review_id):
             if comment.finding_id == finding_id:
                 return comment
@@ -115,6 +122,25 @@ class FindingService:
         references: References,
         confirm_new: bool,
     ) -> dict[str, Any]:
+        """Record a finding and its audit event in one repository write.
+
+        Args:
+            review_id: ID of the Notified Review Package.
+            reviewer: Reviewer identity to record on the finding.
+            platform: Platform whose Review Section contains the finding.
+            description: Finding text entered by the Reviewer.
+            references: Optional Checklist Item, Changed File, and line references.
+            confirm_new: Whether the Reviewer chose to record a separate finding
+                despite any open findings matching the section, item, and file.
+
+        Returns:
+            The serialized finding with its assigned ID and initial version.
+
+        Raises:
+            AppError: The review, section, references, description, or possible
+                duplicate prevents the finding from being recorded.
+            ValueError: The assessment clock returned a naive timestamp.
+        """
         try:
             comment = self._create(
                 review_id, reviewer, platform, description, references, confirm_new
@@ -134,6 +160,9 @@ class FindingService:
         references: References,
         confirm_new: bool,
     ) -> ReviewComment:
+        """Validate references and atomically allocate the finding number with its audit
+        event.
+        """
         # The save's order (Implementation rules): package, Platform, PRE-1, tab.
         package = self._package(review_id)
         section_platform = _platform(platform)
@@ -213,6 +242,7 @@ class FindingService:
         changes: dict[str, str | None],
         version: int,
     ) -> ReviewComment:
+        """Apply a version-checked partial edit to an open finding."""
         package = self._package(review_id)
         current = self._finding(review_id, finding_id)
         if package.status != _OPEN_STATUS:
@@ -261,6 +291,23 @@ class FindingService:
         text: str | None,
         version: int,
     ) -> dict[str, Any]:
+        """Record an Author Response against the supplied finding version.
+
+        Args:
+            review_id: ID of the Notified Review Package.
+            finding_id: Finding ID within the Review Package.
+            author: Actor recorded on the response's audit event.
+            position: The Author's position, concur or dispute.
+            text: Required explanation for the Author's position.
+            version: Expected stored version of the finding.
+
+        Returns:
+            The serialized finding with the new disposition and version.
+
+        Raises:
+            AppError: The review, finding, response, or expected version prevents a save.
+            ValueError: The assessment clock returned a naive timestamp.
+        """
         try:
             comment = self._respond(
                 review_id, finding_id, author, position, text, version
@@ -286,6 +333,7 @@ class FindingService:
         text: str | None,
         version: int,
     ) -> ReviewComment:
+        """Translate the Author's position into the finding's disposition and save it."""
         package = self._package(review_id)
         current = self._finding(review_id, finding_id)
         if package.status != _OPEN_STATUS:
@@ -316,6 +364,7 @@ class FindingService:
         return answered
 
     def _save(self, comment: ReviewComment, event: AuditEvent, version: int) -> None:
+        """Translate the repository's status and version checks into stable API errors."""
         if version < 0:
             raise FindingInvalid("The version cannot be negative.")
         outcome = self._repository.save_comment(comment, event, version, _OPEN_STATUS)
@@ -353,6 +402,9 @@ class FindingService:
 
 
 def _required(value: str | None, problem: str) -> str:
+    """Trim required text and report the caller-supplied validation error if it is
+    blank.
+    """
     text = _text(value)
     if text is None:
         raise FindingInvalid(problem)

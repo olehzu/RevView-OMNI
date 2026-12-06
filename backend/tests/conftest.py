@@ -16,6 +16,7 @@ from app.main import app
 
 @pytest.fixture(autouse=True)
 def synthetic_principal() -> Iterator[None]:
+    """Install shared demo identity overrides for a test and remove them afterward."""
     app.dependency_overrides[require_authentication] = lambda: None
     app.dependency_overrides[require_demo_user] = lambda: Identity("Synthetic Author")
     yield

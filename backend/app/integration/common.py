@@ -11,6 +11,7 @@ class IntegrationUnavailable(Exception):
     """
 
     def __init__(self, source: str) -> None:
+        """Identify the external system that could not supply evidence."""
         super().__init__(f"{source} is unavailable")
         self.source = source
 
@@ -24,6 +25,7 @@ class IntegrationRefused(Exception):
     """
 
     def __init__(self, source: str) -> None:
+        """Identify the external system that refused the write."""
         super().__init__(f"{source} refused the commit")
         self.source = source
 

@@ -31,6 +31,8 @@ class SvnChangedFile:
 
 
 class SvnAdapter(Protocol):
+    """Define SVN evidence reads and atomic artifact writes for the Integration Gateway."""
+
     def find_branches(self, ticket_key: str) -> list[str]:
         """Names of the SVN Branches whose name contains the Jira Ticket key."""
         ...
@@ -112,6 +114,7 @@ class FakeSvnAdapter:
     commits: list[FakeCommit] = field(default_factory=list)
 
     def _answer(self, method: str) -> None:
+        """Raise an unavailable error when the simulated SVN operation is down."""
         self.calls.append(method)
         if method in self.fail_on:
             raise IntegrationUnavailable("SVN")
@@ -119,19 +122,23 @@ class FakeSvnAdapter:
             raise IntegrationRefused("SVN")
 
     def find_branches(self, ticket_key: str) -> list[str]:
+        """Return fixture branch names that contain the Jira Ticket key."""
         self._answer("find_branches")
         return [name for name in self.branches if contains_ticket_key(name, ticket_key)]
 
     def changed_files(self, branch: str) -> list[SvnChangedFile]:
+        """Return the fixture Changed Files recorded for the requested branch."""
         self._answer("changed_files")
         return list(self.branches.get(branch, ()))
 
     def repository_link(self, path: str) -> str:
+        """Build a repository link using the fake's configured link base."""
         return f"{self.link_base}/{quote(path)}"
 
     def commit_files(
         self, folder: str, files: Mapping[str, bytes], message: str
     ) -> str:
+        """Record an atomic synthetic revision or simulate a commit failure."""
         check_commit_paths(folder, files)
         self._answer("commit_files")
         self.head_revision += 1

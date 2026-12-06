@@ -13,6 +13,7 @@ from app.rev.router import get_jira_adapter
 
 @pytest.fixture
 def client() -> Iterator[TestClient]:
+    """Use the API with a Jira fake and restore dependency overrides afterward."""
     app.dependency_overrides[get_jira_adapter] = lambda: FakeJiraAdapter(
         tickets=fixtures.jira_tickets()
     )
@@ -23,6 +24,7 @@ def client() -> Iterator[TestClient]:
 
 
 def test_dashboard_lists_synthetic_ticket_summaries(client: TestClient):
+    """Verify that the dashboard lists synthetic ticket summaries."""
     response = client.get("/api/v1/jira-tickets")
 
     assert response.status_code == 200
@@ -37,6 +39,7 @@ def test_dashboard_lists_synthetic_ticket_summaries(client: TestClient):
 
 
 def test_detail_returns_selected_ticket(client: TestClient):
+    """Verify that the detail endpoint returns the selected ticket."""
     response = client.get("/api/v1/jira-tickets/TKT-1004")
 
     assert response.status_code == 200
@@ -57,6 +60,7 @@ def test_detail_returns_selected_ticket(client: TestClient):
 
 
 def test_unknown_ticket_has_stable_not_found_error(client: TestClient):
+    """Verify that an unknown ticket has a stable not-found error."""
     response = client.get("/api/v1/jira-tickets/TKT-9999")
 
     assert response.status_code == 404
@@ -64,6 +68,7 @@ def test_unknown_ticket_has_stable_not_found_error(client: TestClient):
 
 
 def test_jira_outage_is_reported_as_unavailable_not_an_empty_list():
+    """Return the Jira unavailable error when the dashboard cannot fetch tickets."""
     app.dependency_overrides[get_jira_adapter] = lambda: FakeJiraAdapter(
         tickets=fixtures.jira_tickets(), fail_on=["list_tickets"]
     )

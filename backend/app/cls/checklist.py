@@ -24,10 +24,12 @@ VALUE = 2  # the cell right of a column-A label
 
 
 def _same(value: Any, label: str) -> bool:
+    """Compare a worksheet value to a normalized template label."""
     return isinstance(value, str) and value.strip().casefold() == label.casefold()
 
 
 def _count(found: list[Any]) -> str:
+    """Describe a template lookup with zero or multiple matches."""
     return "no" if not found else "more than one"
 
 
@@ -71,10 +73,14 @@ def preselected_build_text(package: ReviewPackage) -> str:
 
 
 class ChecklistWriter:
+    """Render Review Package evidence into the Excel Review Checklist template."""
+
     def __init__(self, repository_link: Callable[[str], str]) -> None:
+        """Use the SVN adapter's link builder for branch-root references."""
         self._link = repository_link
 
     def write(self, package: ReviewPackage, workbook: Workbook) -> bytes:
+        """Fill the supplied workbook in place and return its XLSX bytes."""
         for platform in Platform:
             self._fill_tab(package, _tab(workbook, platform), platform)
         out = BytesIO()
@@ -84,6 +90,7 @@ class ChecklistWriter:
     def _fill_tab(
         self, package: ReviewPackage, sheet: Worksheet, platform: Platform
     ) -> None:
+        """Validate the Platform tab and populate its evidence and Changed File rows."""
         repository_row = _row(sheet, SVN_REPOSITORY, platform)
         build_row = _row(sheet, JENKINS_TEST_BUILD, platform)
         first_file_row = _row(sheet, FILENAME, platform) + 2

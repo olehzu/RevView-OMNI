@@ -24,6 +24,7 @@ _settings = ExportSettings.from_environment()
 
 
 def get_export_settings() -> ExportSettings:
+    """Return the export settings loaded at Application startup."""
     return _settings
 
 

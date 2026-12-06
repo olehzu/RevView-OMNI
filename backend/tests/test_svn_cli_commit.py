@@ -21,6 +21,7 @@ def _adapter(
     commands: list[list[str]] = []
 
     def run(command: Sequence[str], **_: Any) -> subprocess.CompletedProcess[str]:
+        """Capture the SVN subprocess invocation and return the scenario's result."""
         commands.append(list(command))
         if command[0] == "svnmucc":
             return subprocess.CompletedProcess(command, mucc_code, mucc_out, mucc_err)
@@ -31,11 +32,13 @@ def _adapter(
 
 
 def _commit() -> str:
+    """Commit fixture files to the configured export folder."""
     adapter = CliSvnAdapter(SvnSettings(url="https://svn.example.invalid/repo"))
     return adapter.commit_files("reviews/SYN-1", {"a.diff": b"x"}, "m")
 
 
 def test_confirmed_commit_returns_the_revision(monkeypatch: pytest.MonkeyPatch):
+    """Verify that confirmed commit returns the revision."""
     _adapter(monkeypatch, 0, "r2041 committed by synth at 2026-12-04T10:00:00Z\n")
 
     assert _commit() == "2041"
@@ -53,6 +56,7 @@ def test_zero_exit_without_a_committed_line_is_never_success(
 
 @pytest.mark.parametrize("code", ["E160037", "E170001", "E175013"])
 def test_a_refusal_raises_refused(monkeypatch: pytest.MonkeyPatch, code: str):
+    """Translate SVN authentication and lock refusals to IntegrationRefused."""
     _adapter(monkeypatch, 1, "", f"svnmucc: {code}: refused\n")
 
     with pytest.raises(IntegrationRefused):
@@ -60,6 +64,7 @@ def test_a_refusal_raises_refused(monkeypatch: pytest.MonkeyPatch, code: str):
 
 
 def test_any_other_failure_is_unavailable(monkeypatch: pytest.MonkeyPatch):
+    """Verify that any other failure is unavailable."""
     _adapter(monkeypatch, 1, "", "svnmucc: E730061: Can't connect to host\n")
 
     with pytest.raises(IntegrationUnavailable):
@@ -67,7 +72,10 @@ def test_any_other_failure_is_unavailable(monkeypatch: pytest.MonkeyPatch):
 
 
 def test_a_timeout_is_unavailable(monkeypatch: pytest.MonkeyPatch):
+    """Verify that a timeout is unavailable."""
+
     def run(command: Sequence[str], **_: Any) -> subprocess.CompletedProcess[str]:
+        """Capture the SVN subprocess invocation and return the scenario's result."""
         if command[0] == "svnmucc":
             raise subprocess.TimeoutExpired(command, 30)
         return subprocess.CompletedProcess(command, 0, "", "")
@@ -81,11 +89,13 @@ def test_a_timeout_is_unavailable(monkeypatch: pytest.MonkeyPatch):
 def test_the_password_goes_on_stdin_never_on_the_command_line(
     monkeypatch: pytest.MonkeyPatch,
 ):
+    """Pass the commit password over standard input."""
     seen: list[tuple[list[str], str | None]] = []
 
     def run(
         command: Sequence[str], input: str | None = None, **_: Any
     ) -> subprocess.CompletedProcess[str]:
+        """Capture the SVN subprocess invocation and return the scenario's result."""
         seen.append((list(command), input))
         out = "r7 committed\n" if command[0] == "svnmucc" else ""
         return subprocess.CompletedProcess(command, 0, out, "")
@@ -106,6 +116,7 @@ def test_the_password_goes_on_stdin_never_on_the_command_line(
 
 
 def test_an_existing_folder_is_not_created_again(monkeypatch: pytest.MonkeyPatch):
+    """Verify that an existing folder is not created again."""
     commands = _adapter(monkeypatch, 0, "r9 committed\n")
 
     _commit()
@@ -117,6 +128,7 @@ def test_an_existing_folder_is_not_created_again(monkeypatch: pytest.MonkeyPatch
 def test_the_temporary_files_are_removed_after_the_commit(
     monkeypatch: pytest.MonkeyPatch,
 ):
+    """Verify that the temporary files are removed after the commit."""
     commands = _adapter(monkeypatch, 0, "r9 committed\n")
 
     _commit()

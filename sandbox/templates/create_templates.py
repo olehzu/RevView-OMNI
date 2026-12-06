@@ -156,6 +156,7 @@ def checklist() -> Workbook:
 
 
 def _data_tab(book: Workbook, platform: str) -> None:
+    """Lay out the synthetic Review Checklist data worksheet for one Platform."""
     sheet = book.create_sheet(f"Review Data - {platform}")
     sheet["A1"] = "SVN Repository:"
     sheet["A2"] = "Requirements baseline:"
@@ -226,6 +227,7 @@ def record() -> DocxDocument:
 def _label_table(
     document: DocxDocument, labels: tuple[str, ...], preset: dict[str, str]
 ) -> None:
+    """Add a Review Record table with one row per template label."""
     table = document.add_table(rows=0, cols=2)
     table.style = "Table Grid"
     for label in labels:
@@ -235,6 +237,7 @@ def _label_table(
 
 
 def main() -> None:
+    """Write the synthetic Review Checklist and Review Record templates to disk."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     args = parser.parse_args()

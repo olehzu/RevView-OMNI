@@ -35,6 +35,8 @@ EXPORT_ROOT = "reviews"  # fixed by the use case, not a setting
 
 @dataclass(frozen=True)
 class ExportResult:
+    """Describe the committed SVN folder, its link and Revision, and its artifact names."""
+
     folder: str
     folder_link: str
     revision: str
@@ -42,14 +44,17 @@ class ExportResult:
 
 
 def checklist_name(ticket: str) -> str:
+    """Build the Review Checklist filename from the Jira Ticket key."""
     return f"{ticket} Review Checklist.xlsx"  # provisional, OI-66
 
 
 def record_name(prefix: str, ticket: str) -> str:
+    """Build the Review Record filename from the configured prefix and Jira Ticket key."""
     return f"{prefix}-RR-{ticket}.docx"
 
 
 def diff_name(ticket: str, diff: Diff) -> str:
+    """Build the Diff filename from the Jira Ticket key, Platform, and Category."""
     return f"{ticket}-{diff.platform.value}-{diff.category.value}.diff"
 
 
@@ -95,10 +100,13 @@ def _check_complete(package: ReviewPackage) -> None:
 
 
 def _diff_order(diff: Diff) -> tuple[int, int]:
+    """Sort Diffs by the defined Platform and Category order."""
     return list(Platform).index(diff.platform), list(Category).index(diff.category)
 
 
 class ExportService:
+    """Validate and render review artifacts and publish them in one SVN commit."""
+
     def __init__(
         self,
         repository: ReviewPackageRepository,
@@ -106,12 +114,28 @@ class ExportService:
         svn: SvnAdapter,
         prefix: str,
     ) -> None:
+        """Connect export to the stored package, templates, SVN adapter, and filename
+        prefix.
+        """
         self._repository = repository
         self._templates = templates
         self._svn = svn
         self._prefix = prefix
 
     def export(self, review_id: str) -> ExportResult:
+        """Publish the Review Checklist, Review Record, and Diffs in one SVN commit.
+
+        Args:
+            review_id: ID of a Review Package in Materials assembled status.
+
+        Returns:
+            The destination and artifact names with the Revision confirmed by SVN.
+
+        Raises:
+            AppError: The package cannot be exported or artifact generation failed.
+            IntegrationUnavailable: SVN did not confirm the operation.
+            IntegrationRefused: SVN explicitly refused the commit.
+        """
         try:
             with _export_lock:
                 result = self._export(review_id)
@@ -128,6 +152,9 @@ class ExportService:
         return result
 
     def _export(self, review_id: str) -> ExportResult:
+        """Check eligibility, render both documents, and commit the documents and Diffs
+        together.
+        """
         # Step 2: eligibility (2a), then both templates (2b).
         package = self._repository.get(review_id)
         if package is None:
@@ -171,10 +198,21 @@ class ExportService:
         return ExportResult(folder, folder_link, revision, list(files))
 
     def read_file(self, review_id: str, name: str, revision: int) -> bytes:
-        """Step 5: one committed file, read back from SVN at the export's Revision.
+        """Read a committed review artifact from the package's SVN folder.
 
-        Only the names this package's export produces can be read, so the read never
-        leaves ``reviews/<ticket>/`` (SI-svn-write, design/cls.md).
+        Args:
+            review_id: ID of the Review Package that owns the artifact.
+            name: Exact filename allowed by the package's export.
+            revision: SVN Revision at which to read the file.
+
+        Returns:
+            The committed artifact's bytes.
+
+        Raises:
+            ReviewPackageNotFound: The Review Package is absent.
+            ExportFileNotFound: The filename is outside the package's export or
+                the file is absent at the requested Revision.
+            IntegrationUnavailable: SVN could not serve the read.
         """
         try:
             content = self._read_file(review_id, name, revision)
@@ -190,6 +228,9 @@ class ExportService:
         return content
 
     def _read_file(self, review_id: str, name: str, revision: int) -> bytes:
+        """Validate an artifact name and retrieve its committed contents through the SVN
+        adapter.
+        """
         package = self._repository.get(review_id)
         if package is None:
             raise ReviewPackageNotFound()

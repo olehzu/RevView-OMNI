@@ -24,10 +24,12 @@ COMPLIANCE_CHECK = "Compliance Check"
 
 
 def _same(value: Any, label: str) -> bool:
+    """Compare a workbook cell to a label after trimming and case folding."""
     return isinstance(value, str) and value.strip().casefold() == label.casefold()
 
 
 def _count(found: list[Any]) -> str:
+    """Describe a failed uniqueness check for a template label."""
     return "no" if not found else "more than one"
 
 
@@ -35,6 +37,7 @@ class ChecklistCriteria:
     """One per request: the template is opened once, on first use."""
 
     def __init__(self, templates: TemplateStore) -> None:
+        """Use the shared template store to read Review Checklist criteria."""
         self._templates = templates
         self._workbook: Workbook | None = None
         self._items: dict[Platform, list[str]] = {}
@@ -46,6 +49,7 @@ class ChecklistCriteria:
         return list(self._items[platform])
 
     def _tab(self, platform: Platform) -> Worksheet:
+        """Find the unique worksheet for the requested Platform."""
         if self._workbook is None:
             try:
                 self._workbook = self._templates.checklist()
@@ -65,6 +69,7 @@ class ChecklistCriteria:
 
 
 def _items(sheet: Worksheet, platform: Platform) -> list[str]:
+    """Read item names from the columns under the merged compliance heading."""
     where = f"on its {platform.value} tab"
     header_rows = [
         cell.row

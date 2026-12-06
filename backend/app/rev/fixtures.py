@@ -130,6 +130,7 @@ def jira_tickets() -> list[JiraTicket]:
 
 
 def review_package() -> ReviewPackage:
+    """Build the original Synthetic Data Review Package available at startup."""
     return ReviewPackage(
         review_id=REVIEW_ID,
         status=ReviewPackageStatus.IN_PREPARATION,
@@ -215,6 +216,7 @@ def jenkins_builds() -> list[JenkinsBuild]:
     def build(
         number: int, name: str, branch: str, result: str, built_at: datetime
     ) -> JenkinsBuild:
+        """Create a fixture build with its synthetic date, result, and branch."""
         return JenkinsBuild(
             build_number=number,
             name=name,
@@ -274,6 +276,7 @@ SANDBOX_TICKETS = {
 
 
 def sandbox_review_packages() -> list[ReviewPackage]:
+    """Build Review Packages for the local SVN sandbox scenarios."""
     return [
         ReviewPackage(
             review_id=review_id,
@@ -285,6 +288,7 @@ def sandbox_review_packages() -> list[ReviewPackage]:
 
 
 def sandbox_jenkins_builds() -> list[JenkinsBuild]:
+    """Build the synthetic Jenkins evidence for matching SVN sandbox branches."""
     return [
         JenkinsBuild(
             build_number=number,

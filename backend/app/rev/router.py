@@ -39,20 +39,24 @@ ticket_router = APIRouter(prefix="/api/v1/jira-tickets")
 
 
 def get_repository() -> ReviewPackageRepository:
+    """Return the process-wide repository seeded for the demo."""
     return _repository
 
 
 def get_jira_adapter() -> JiraAdapter:
+    """Provide the Jira adapter backed by Synthetic Data tickets."""
     return FakeJiraAdapter(tickets=fixtures.jira_tickets())
 
 
 def get_svn_adapter() -> SvnAdapter:
+    """Choose the configured SVN sandbox adapter or the Synthetic Data adapter."""
     if _svn_settings is not None:
         return CliSvnAdapter(_svn_settings)
     return FakeSvnAdapter(branches=fixtures.svn_branches())
 
 
 def get_jenkins_adapter() -> JenkinsAdapter:
+    """Provide synthetic Jenkins Build evidence for seeded and sandbox packages."""
     return FakeJenkinsAdapter(
         builds=fixtures.jenkins_builds() + fixtures.sandbox_jenkins_builds()
     )
@@ -66,6 +70,9 @@ def require_review_access(
     repository: Repository,
     principal: Annotated[Identity, Depends(require_demo_user)],
 ) -> None:
+    """Require package ownership for a verified principal, allowing shared seed
+    packages.
+    """
     review_id = request.path_params.get("review_id")
     if review_id is None:
         return
@@ -85,6 +92,7 @@ router = APIRouter(prefix="/api/v1/review-packages")
 
 
 def _ticket_summary(ticket: JiraTicket) -> dict[str, str]:
+    """Select the Jira Ticket fields displayed on a dashboard tile."""
     return {
         "key": ticket.key,
         "title": ticket.title,
@@ -94,6 +102,7 @@ def _ticket_summary(ticket: JiraTicket) -> dict[str, str]:
 
 
 def _ticket_data(ticket: JiraTicket) -> dict[str, Any]:
+    """Build the detailed Jira Ticket data for the dashboard detail panel."""
     return {
         **_ticket_summary(ticket),
         "assignee": ticket.assignee,
@@ -125,10 +134,13 @@ def get_ticket(
 
 
 def _envelope(package: ReviewPackage) -> dict[str, Any]:
+    """Serialize the Review Package into the standard success envelope."""
     return {"data": package.model_dump(mode="json")}
 
 
 class CreateReviewRequest(BaseModel):
+    """Accept the Jira Ticket key and the Author's selected Platforms."""
+
     project_ticket: str
     platforms: list[str]
 

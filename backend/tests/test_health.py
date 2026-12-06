@@ -8,6 +8,7 @@ client = TestClient(app)
 
 
 def test_health_reports_ok():
+    """Check that the public health endpoint reports a running Application."""
     response = client.get("/api/v1/health")
 
     assert response.status_code == 200

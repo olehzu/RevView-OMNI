@@ -115,10 +115,12 @@ BRANCHES: list[tuple[str, list[str], list[tuple[str, dict[str, str]]]]] = [
 
 
 def run(*args: str) -> None:
+    """Run a sandbox setup command and raise if the command fails."""
     subprocess.run(args, check=True, capture_output=True, text=True)
 
 
 def file_url(path: Path) -> str:
+    """Convert a local repository path to the SVN file URL used by the setup script."""
     return "file:///" + path.resolve().as_posix().lstrip("/")
 
 
@@ -134,6 +136,7 @@ AUTHORS = {
 
 
 def mucc(root_url: str, author: str, message: str, actions: list[str]) -> None:
+    """Apply a batch of sandbox SVN actions as one commit by the synthetic author."""
     run(
         "svnmucc", "-U", root_url, "--username", author, "--no-auth-cache",
         "-m", message, *actions,
@@ -141,6 +144,8 @@ def mucc(root_url: str, author: str, message: str, actions: list[str]) -> None:
 
 
 def create(path: Path) -> str:
+    """Create a local SVN repository, populate synthetic branches, and return its URL.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
     run("svnadmin", "create", str(path))
     root_url = file_url(path)
@@ -149,6 +154,7 @@ def create(path: Path) -> str:
         counter = 0
 
         def put(content: str, target: str) -> list[str]:
+            """Stage a synthetic file and return the SVN actions that upload it."""
             nonlocal counter
             counter += 1
             local = Path(scratch) / f"f{counter}"
@@ -200,6 +206,8 @@ def _clear_read_only(function, path, _error) -> None:  # type: ignore[no-untyped
 
 
 def main() -> None:
+    """Parse the sandbox destination and create or explicitly recreate its repository.
+    """
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--path", type=Path, default=DEFAULT_PATH)
     parser.add_argument(

@@ -27,6 +27,8 @@ class JenkinsBuild:
 
 
 class JenkinsAdapter(Protocol):
+    """Define the Integration Gateway contract for Jenkins Build evidence."""
+
     def find_builds(self, ticket_key: str, branch: str) -> list[JenkinsBuild]:
         """Builds whose name or description contains the Jira Ticket key and whose
         branch-name parameter equals the SVN Branch, in any order."""
@@ -46,6 +48,7 @@ class FakeJenkinsAdapter:
     calls: list[str] = field(default_factory=list)
 
     def find_builds(self, ticket_key: str, branch: str) -> list[JenkinsBuild]:
+        """Select synthetic builds matching both the Jira Ticket key and SVN Branch."""
         self.calls.append("find_builds")
         if "find_builds" in self.fail_on:
             raise IntegrationUnavailable("Jenkins")

@@ -59,11 +59,13 @@ _COMMITTED = re.compile(r"^r(\d+) committed\b", re.MULTILINE)
 
 
 class _NotFound(Exception):
-    pass
+    """Represent a missing repository path reported by the SVN CLI."""
 
 
 @dataclass(frozen=True)
 class SvnSettings:
+    """Configure the repository connection, branch-root template, and command timeout."""
+
     url: str
     username: str | None = None
     password: str | None = None
@@ -93,10 +95,14 @@ def settings_from_environment() -> SvnSettings | None:
 
 
 class CliSvnAdapter:
+    """Read SVN evidence and publish artifact commits through the sandbox CLI."""
+
     def __init__(self, settings: SvnSettings) -> None:
+        """Use the supplied sandbox settings for SVN operations."""
         self._s = settings
 
     def _roots(self) -> list[str]:
+        """Expand the branch-root template for every Category and Platform."""
         return [
             self._s.branch_root.format(category=c, platform=p)
             for c in CATEGORIES
@@ -104,9 +110,11 @@ class CliSvnAdapter:
         ]
 
     def _url(self, path: str) -> str:
+        """Build the SVN command URL for a repository-relative path."""
         return f"{self._s.url}/{quote(path)}"
 
     def _svn(self, *args: str) -> str:
+        """Run a noninteractive SVN command and distinguish absent paths from outages."""
         command = ["svn", *args, "--non-interactive", "--no-auth-cache"]
         stdin = None
         if self._s.username:
@@ -236,6 +244,7 @@ class CliSvnAdapter:
         return content
 
     def _exists(self, path: str) -> bool:
+        """Check for a repository path while propagating SVN outages."""
         try:
             self._svn("info", self._url(path))
         except _NotFound:

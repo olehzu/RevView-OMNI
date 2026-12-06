@@ -54,6 +54,7 @@ AUTHOR = "Synthetic Author"
 
 @pytest.fixture(scope="session")
 def template_source(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Create the synthetic template fixture used by this module."""
     out = tmp_path_factory.mktemp("templates")
     subprocess.run(
         [sys.executable, str(CREATE_TEMPLATES), "--out", str(out)],
@@ -72,15 +73,19 @@ def items(template_source: Path) -> list[str]:
 
 @dataclass
 class World:
+    """Bundle the fixture package, repository, and API client for finding tests."""
+
     client: TestClient
     repository: ReviewPackageRepository
     items: list[str]
     caller: list[str]
 
     def as_caller(self, identity: str) -> None:
+        """Set the synthetic actor for subsequent finding requests."""
         self.caller[0] = identity
 
     def store(self, **changes: Any) -> ReviewPackage:
+        """Seed a Review Package for the finding scenario."""
         package = self.repository.get(REVIEW_ID)
         assert package is not None
         package = package.model_copy(update=changes)
@@ -88,6 +93,7 @@ class World:
         return package
 
     def follow_up(self) -> bool:
+        """Read the package's derived follow-up flag from the section API."""
         return bool(
             _data(self.client.get(f"{BASE}/review-sections"))["needs_follow_up"]
         )
@@ -105,11 +111,13 @@ class World:
         )
 
     def events(self) -> list[AuditEvent]:
+        """Return the audit events recorded by finding operations."""
         return [e for e in self.repository.audit_events() if e.review_id == REVIEW_ID]
 
 
 @pytest.fixture
 def world(template_source: Path, items: list[str], tmp_path: Path) -> Iterator[World]:
+    """Wire an isolated finding repository and checklist template into the API."""
     shutil.copy(template_source, tmp_path)
     repository = ReviewPackageRepository()
     repository.save(fixtures.notified_review_package())
@@ -127,11 +135,13 @@ def world(template_source: Path, items: list[str], tmp_path: Path) -> Iterator[W
 
 
 def _data(response: Any, status: int = 200) -> Any:
+    """Assert the expected success status and unwrap the response data."""
     assert response.status_code == status, response.json()
     return response.json()["data"]
 
 
 def _error(response: Any, status: int, code: str) -> dict[str, Any]:
+    """Assert the expected HTTP status and stable API error code."""
     assert response.status_code == status, response.json()
     error = response.json()["error"]
     assert error["code"] == code
@@ -145,6 +155,7 @@ def _comment(
     version: int = 1,
     review_id: str = REVIEW_ID,
 ) -> ReviewComment:
+    """Build a finding snapshot for repository-level tests."""
     return ReviewComment(
         review_id=review_id,
         finding_id=f"F-{number}",
@@ -164,6 +175,7 @@ def _comment(
 
 
 def _event(comment: ReviewComment) -> AuditEvent:
+    """Build the audit event associated with a fixture finding."""
     return AuditEvent(
         event_id=f"evt-{comment.finding_id}-{comment.version}",
         actor_identity=SYNTHETIC_REVIEWER,
@@ -188,6 +200,7 @@ def _insert(
 
 
 def _edit(world: World, comment: ReviewComment, expected: int) -> CommentSave:
+    """Attempt a finding update using the expected stored version."""
     return world.repository.save_comment(
         comment, _event(comment), expected, ReviewPackageStatus.NOTIFIED
     )
@@ -197,6 +210,7 @@ def _edit(world: World, comment: ReviewComment, expected: int) -> CommentSave:
 
 
 def test_the_store_numbers_new_findings_and_lists_them_by_number(world: World):
+    """Verify that the store numbers new findings and lists them by number."""
     created = [_insert(world) for _ in range(10)]
     assert [c.finding_id for c in created if c] == [f"F-{n}" for n in range(1, 11)]
     assert all(c is not None and c.version == 1 for c in created)
@@ -221,9 +235,11 @@ def test_the_duplicate_check_runs_under_the_lock(world: World):
     """3a1 for two identical findings recorded at once: exactly one is saved."""
 
     def open_matches(stored: list[ReviewComment]) -> list[str]:
+        """Return IDs of open findings visible to the duplicate check."""
         return [c.finding_id for c in stored if c.resolution_status == "open"]
 
     def record(_: int) -> Any:
+        """Attempt to record a finding while checking for duplicates."""
         return world.repository.create_comment(
             _comment(0), _event, ReviewPackageStatus.NOTIFIED, open_matches
         )
@@ -239,6 +255,7 @@ def test_the_duplicate_check_runs_under_the_lock(world: World):
 
 
 def test_each_review_numbers_its_own_findings(world: World):
+    """Verify that each review numbers its own findings."""
     world.repository.save(
         fixtures.notified_review_package().model_copy(update={"review_id": "rev-other"})
     )
@@ -248,6 +265,7 @@ def test_each_review_numbers_its_own_findings(world: World):
 
 
 def test_the_store_refuses_a_stale_or_unknown_edit_and_saves_nothing(world: World):
+    """Verify that the store refuses a stale or unknown edit and saves nothing."""
     first = _insert(world)
     assert first is not None
     edited = first.model_copy(update={"version": 2, "description": "Edited."})
@@ -261,6 +279,7 @@ def test_the_store_refuses_a_stale_or_unknown_edit_and_saves_nothing(world: Worl
 
 
 def test_the_store_saves_no_finding_outside_the_open_status(world: World):
+    """Verify that the store saves no finding outside the open status."""
     first = _insert(world)
     assert first is not None
     world.store(status=ReviewPackageStatus.MATERIALS_ASSEMBLED)
@@ -277,6 +296,7 @@ def test_the_store_saves_no_finding_outside_the_open_status(world: World):
 
 
 def test_the_store_hands_out_copies(world: World):
+    """Verify that the store hands out copies."""
     draft = _comment(0)
     created = world.repository.create_comment(
         draft, _event, ReviewPackageStatus.NOTIFIED
@@ -303,12 +323,14 @@ def test_the_store_hands_out_copies(world: World):
 def test_an_open_or_disputed_finding_makes_the_review_need_follow_up(
     world: World, status: ResolutionStatus, expected: bool
 ):
+    """Verify that an open or disputed finding makes the review need follow-up."""
     assert world.follow_up() is False
     _insert(world, status)
     assert world.follow_up() is expected
 
 
 def test_a_concurred_finding_leaves_a_failed_section_needing_follow_up(world: World):
+    """Verify that a concurred finding leaves a failed section needing follow-up."""
     _insert(world, ResolutionStatus.CONCURRED)
     world.save_assessment("pass")
     assert world.follow_up() is False
@@ -317,6 +339,7 @@ def test_a_concurred_finding_leaves_a_failed_section_needing_follow_up(world: Wo
 
 
 def test_another_reviews_findings_do_not_count(world: World):
+    """Verify that another review's findings do not count."""
     other = fixtures.notified_review_package().model_copy(
         update={"review_id": "rev-other"}
     )
@@ -329,22 +352,26 @@ def test_another_reviews_findings_do_not_count(world: World):
 
 
 def _record(world: World, **body: Any) -> Any:
+    """Create a finding through the API using the supplied request fields."""
     body.setdefault("platform", "alpha")
     body.setdefault("description", "The timer resets twice.")
     return world.client.post(FINDINGS, json=body)
 
 
 def _patch(world: World, finding_id: str, **body: Any) -> Any:
+    """Send a partial finding update through the API."""
     body.setdefault("version", 1)
     return world.client.patch(f"{FINDINGS}/{finding_id}", json=body)
 
 
 def _respond(world: World, finding_id: str, **body: Any) -> Any:
+    """Submit an Author Response through the API."""
     body.setdefault("version", 1)
     return world.client.put(f"{FINDINGS}/{finding_id}/author-response", json=body)
 
 
 def _listed(world: World, platform: str | None = None) -> list[dict[str, Any]]:
+    """Read findings through the API with an optional Platform filter."""
     params = {"platform": platform} if platform else None
     return list(_data(world.client.get(FINDINGS, params=params))["findings"])
 
@@ -353,6 +380,7 @@ def _listed(world: World, platform: str | None = None) -> list[dict[str, Any]]:
 
 
 def test_main_flow_records_a_finding_and_the_review_needs_follow_up(world: World):
+    """Record a finding through the API and verify that the review needs follow-up."""
     assert world.follow_up() is False
     item = world.items[0]
     created = _data(
@@ -391,6 +419,7 @@ def test_main_flow_records_a_finding_and_the_review_needs_follow_up(world: World
 
 
 def test_findings_list_by_id_and_filter_by_section(world: World):
+    """Verify that findings list by ID and filter by section."""
     _data(_record(world), 201)
     _data(_record(world, platform="shared", file_path=SHARED_FILE), 201)
     _data(_record(world, file_path=ALPHA_FILE), 201)
@@ -413,6 +442,7 @@ def test_findings_list_by_id_and_filter_by_section(world: World):
 
 
 def test_a_general_finding_saves_but_a_line_needs_its_file(world: World):
+    """Verify that a general finding saves but a line needs its file."""
     general = _data(_record(world), 201)
     assert (general["checklist_item"], general["file_path"], general["line"]) == (
         None,
@@ -428,6 +458,7 @@ def test_a_general_finding_saves_but_a_line_needs_its_file(world: World):
 
 
 def test_a_duplicate_is_refused_then_merged_or_kept_separate(world: World):
+    """Verify that a duplicate is refused then merged or kept separate."""
     item = world.items[1]
     _data(_record(world, file_path=ALPHA_FILE, checklist_item=item), 201)
 
@@ -462,6 +493,7 @@ def test_a_duplicate_is_refused_then_merged_or_kept_separate(world: World):
 
 
 def test_a_general_finding_matches_another_general_one(world: World):
+    """Verify that a general finding matches another general one."""
     _data(_record(world), 201)
     one = _error(_record(world), 409, "FINDING_POSSIBLE_DUPLICATE")
     assert one["message"].startswith("F-1 is open in the alpha section")
@@ -476,6 +508,7 @@ def test_a_general_finding_matches_another_general_one(world: World):
 
 
 def test_a_finding_the_author_answered_is_not_a_duplicate(world: World):
+    """Verify that a finding the Author answered is not a duplicate."""
     _data(_record(world, file_path=ALPHA_FILE), 201)
     world.as_caller(AUTHOR)
     _data(_respond(world, "F-1", position="concur", text="Will fix."))
@@ -486,6 +519,7 @@ def test_a_finding_the_author_answered_is_not_a_duplicate(world: World):
 def test_an_edit_can_clear_a_reference_but_not_leave_a_line_without_a_file(
     world: World,
 ):
+    """Verify that an edit can clear a reference but not leave a line without a file."""
     _data(_record(world, file_path=ALPHA_FILE, line="42"), 201)
     error = _error(_patch(world, "F-1", file_path=None), 422, "FINDING_INVALID")
     assert "line needs the file" in error["message"]
@@ -505,6 +539,7 @@ def test_an_edit_can_clear_a_reference_but_not_leave_a_line_without_a_file(
 def test_the_author_response_sets_the_disposition_and_the_finding_stays(
     world: World, position: str, status: str, follow_up: bool
 ):
+    """Verify that the Author response sets the disposition and the finding stays."""
     _data(_record(world, file_path=ALPHA_FILE), 201)
     world.as_caller(AUTHOR)
     answered = _data(_respond(world, "F-1", position=position, text=" My reply. "))
@@ -536,6 +571,7 @@ def test_the_author_response_sets_the_disposition_and_the_finding_stays(
 def test_an_author_response_needs_a_position_and_text(
     world: World, body: dict[str, Any]
 ):
+    """Verify that an Author Response needs a position and text."""
     _data(_record(world), 201)
     world.as_caller(AUTHOR)
     _error(_respond(world, "F-1", **body), 422, "FINDING_INVALID")
@@ -543,6 +579,7 @@ def test_an_author_response_needs_a_position_and_text(
 
 
 def test_a_stale_version_is_refused_and_changes_nothing(world: World):
+    """Verify that a stale version is refused and changes nothing."""
     _data(_record(world), 201)
     _data(_patch(world, "F-1", description="Edited once."))
     _error(_patch(world, "F-1", description="Lost edit."), 409, "FINDING_STALE")
@@ -566,6 +603,7 @@ def _after_the_read(
     read = world.repository.comments
 
     def read_then_change(review_id: str) -> list[ReviewComment]:
+        """Change the stored finding after returning an earlier snapshot to the caller."""
         found = read(review_id)
         monkeypatch.setattr(world.repository, "comments", read)
         assert change() == CommentSave.SAVED
@@ -604,6 +642,7 @@ def test_an_edit_naming_a_newer_version_cannot_erase_an_author_response(
 def test_a_response_naming_a_newer_version_cannot_undo_an_edit(
     world: World, monkeypatch: pytest.MonkeyPatch
 ):
+    """Verify that a response naming a newer version cannot undo an edit."""
     _data(_record(world), 201)
     [stored] = world.repository.comments(REVIEW_ID)
     edited = stored.model_copy(update={"description": "Edited.", "version": 2})
@@ -624,6 +663,7 @@ def test_a_response_naming_a_newer_version_cannot_undo_an_edit(
 
 
 def test_findings_need_a_notified_package_and_reads_still_work(world: World):
+    """Verify that findings need a Notified package and reads still work."""
     _data(_record(world), 201)
     world.store(status=ReviewPackageStatus.MATERIALS_ASSEMBLED)
     error = _error(_record(world), 409, "REVIEW_NOT_OPEN_FOR_ASSESSMENT")
@@ -639,6 +679,7 @@ def test_findings_need_a_notified_package_and_reads_still_work(world: World):
 
 
 def test_the_package_status_is_checked_before_the_section(world: World):
+    """Verify that the package status is checked before the section."""
     world.store(status=ReviewPackageStatus.MATERIALS_ASSEMBLED)
     _error(_record(world, platform="beta"), 409, "REVIEW_NOT_OPEN_FOR_ASSESSMENT")
     _error(_record(world, platform="gamma"), 404, "REVIEW_SECTION_NOT_FOUND")
@@ -647,6 +688,9 @@ def test_the_package_status_is_checked_before_the_section(world: World):
 def test_an_answered_finding_cannot_be_edited_but_the_author_may_change_position(
     world: World,
 ):
+    """Verify that an answered finding cannot be edited but the Author may change
+    position.
+    """
     _data(_record(world), 201)
     world.as_caller(AUTHOR)
     _data(_respond(world, "F-1", position="concur", text="Will fix."))
@@ -667,6 +711,7 @@ def test_a_package_leaving_notified_during_a_record_stores_nothing(
     create = world.repository.create_comment
 
     def status_changes_first(*args: Any, **kwargs: Any) -> Any:
+        """Change the package status before the repository attempts to insert a finding."""
         world.store(status=ReviewPackageStatus.MATERIALS_ASSEMBLED)
         return create(*args, **kwargs)
 
@@ -691,6 +736,7 @@ def test_a_package_leaving_notified_during_a_record_stores_nothing(
 def test_an_invalid_finding_is_refused_and_nothing_is_saved(
     world: World, body: dict[str, Any], problem: str
 ):
+    """Verify that an invalid finding is refused and nothing is saved."""
     error = _error(_record(world, **body), 422, "FINDING_INVALID")
     assert problem in error["message"]
     assert _listed(world) == []
@@ -698,11 +744,13 @@ def test_an_invalid_finding_is_refused_and_nothing_is_saved(
 
 
 def test_a_checklist_item_is_stored_as_the_template_spells_it(world: World):
+    """Verify that a checklist item is stored as the template spells it."""
     created = _data(_record(world, checklist_item=f"  {world.items[2].lower()} "), 201)
     assert created["checklist_item"] == world.items[2]
 
 
 def test_an_unknown_finding_section_or_package_is_not_found(world: World):
+    """Verify that an unknown finding section or package is not found."""
     _error(_patch(world, "F-9", description="x"), 404, "FINDING_NOT_FOUND")
     _error(
         _respond(world, "F-9", position="concur", text="x"), 404, "FINDING_NOT_FOUND"
@@ -725,6 +773,7 @@ def test_an_unknown_finding_section_or_package_is_not_found(world: World):
 def test_a_checklist_item_needs_the_template_and_a_general_finding_does_not(
     world: World,
 ):
+    """Verify that a checklist item needs the template and a general finding does not."""
     app.dependency_overrides[get_export_settings] = lambda: ExportSettings()
     _error(
         _record(world, checklist_item=world.items[0]),
@@ -766,6 +815,7 @@ def test_an_edit_that_sends_the_stored_item_back_needs_no_template(world: World)
 def test_every_change_inserts_one_event_without_any_entered_text(
     world: World, caplog: pytest.LogCaptureFixture
 ):
+    """Verify that every change inserts one event without any entered text."""
     with caplog.at_level(logging.INFO):
         _data(
             _record(world, description="SECRET-DESCRIPTION", file_path=ALPHA_FILE),
