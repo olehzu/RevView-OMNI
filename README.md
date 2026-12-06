@@ -55,9 +55,13 @@ Backend, from `backend/` with the virtual environment active:
 ```
 ruff format --check .
 ruff check .
+python scripts/check_module_docstrings.py
 mypy app tests
 pytest
 ```
+
+Start each Python file with a nonempty module docstring describing its purpose.
+The check covers Application code, tests, package initializers, and scripts throughout the repository.
 
 Frontend, from `frontend/`:
 

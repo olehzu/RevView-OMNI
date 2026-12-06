@@ -390,6 +390,7 @@ The pull request gate runs formatting, lint, and type checks before tests and th
 |---|---|---|
 | Ruff formatter | Gives Python one consistent format, checked without modifying files. | `ruff format --check .`, from `backend/` |
 | Ruff linter | Catches Python bug patterns such as undefined names and unused imports. | `ruff check .`, from `backend/` |
+| Python module docstring check | Requires a nonempty module docstring in every repository Python file, including private modules and package initializers. | `python scripts/check_module_docstrings.py`, from `backend/` |
 | mypy | Checks Python type consistency before runtime. | `mypy app tests`, from `backend/` |
 | Prettier | Applies one frontend formatting policy; the gate checks it without writing changes. | `npm run format:check`, from `frontend/` |
 | oxlint | Checks frontend bug patterns and treats warnings as failures. | `npm run lint`, from `frontend/` |
@@ -400,7 +401,7 @@ The team rejected ESLint for this setup because its proposed TypeScript integrat
 **Gate commands.** With the approved dependencies installed and the backend environment active, run these command sequences from the repository root. Each chain stops at its first failure; both must succeed.
 
 ```bash
-(cd backend && ruff format --check . && ruff check . && mypy app tests && pytest)
+(cd backend && ruff format --check . && ruff check . && python scripts/check_module_docstrings.py && mypy app tests && pytest)
 (cd frontend && npm run format:check && npm run lint && npm run typecheck && npm test && npm run build)
 ```
 
