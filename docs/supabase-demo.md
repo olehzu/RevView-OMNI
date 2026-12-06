@@ -29,8 +29,8 @@
 - Any other pre-created synthetic account gets 403 with no demo session.
 - Wrong password, provider outage and expired token show safe errors. Download
   requests carry the same bearer token as JSON API requests.
-- After assessment/findings integration, protect assessment_router with
-  `require_review_access`; its role identities remain synthetic for this demo.
+- Assessment/findings routes are protected by `require_review_access`; their
+  role identities remain synthetic for this shared-account demo.
 
 Review data still uses the in-memory store. Corporate SSO remains `OI-23`. Shared
 login cannot identify individual teammates. Password reset and persistent

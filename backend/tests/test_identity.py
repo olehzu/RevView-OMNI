@@ -77,12 +77,25 @@ def auth(
         ("POST", "/api/v1/review-packages"),
         ("POST", "/api/v1/review-packages/rev-0001/assembly"),
         ("POST", "/api/v1/review-packages/rev-0001/export"),
+        (
+            "GET",
+            "/api/v1/review-packages/rev-0001/export/files/checklist.xlsx?revision=1",
+        ),
+        ("GET", "/api/v1/review-packages/rev-0001/review-sections"),
+        ("GET", "/api/v1/review-packages/rev-0001/review-sections/alpha"),
+        ("PUT", "/api/v1/review-packages/rev-0001/review-sections/alpha/assessment"),
+        ("GET", "/api/v1/review-packages/rev-0001/findings"),
+        ("POST", "/api/v1/review-packages/rev-0001/findings"),
+        ("PATCH", "/api/v1/review-packages/rev-0001/findings/F-1"),
+        ("PUT", "/api/v1/review-packages/rev-0001/findings/F-1/author-response"),
         ("GET", "/api/v1/metrics"),
     ],
 )
 def test_every_api_area_refuses_anonymous_requests(auth: Any, method: str, path: str):
     client, _, paths = auth
-    response = client.request(method, path, json={} if method == "POST" else None)
+    response = client.request(
+        method, path, json={} if method in ("POST", "PUT", "PATCH") else None
+    )
     assert response.status_code == 401
     assert response.json()["error"]["code"] == "AUTH_REQUIRED"
     assert paths == []
@@ -189,11 +202,24 @@ def test_foreign_review_cannot_be_read_or_exported(auth: Any):
     package = review_package().model_copy(update={"author_identity": "another-author"})
     repository.save(package)
     app.dependency_overrides[get_repository] = lambda: repository
-    for method, suffix in [("GET", ""), ("POST", "/assembly"), ("POST", "/export")]:
+    for method, suffix in [
+        ("GET", ""),
+        ("POST", "/assembly"),
+        ("POST", "/export"),
+        ("GET", "/export/files/checklist.xlsx?revision=1"),
+        ("GET", "/review-sections"),
+        ("GET", "/review-sections/alpha"),
+        ("PUT", "/review-sections/alpha/assessment"),
+        ("GET", "/findings"),
+        ("POST", "/findings"),
+        ("PATCH", "/findings/F-1"),
+        ("PUT", "/findings/F-1/author-response"),
+    ]:
         response = client.request(
             method,
             "/api/v1/review-packages/rev-0001" + suffix,
             headers={"Authorization": "Bearer shared-token"},
+            json={} if method in ("POST", "PUT", "PATCH") else None,
         )
         assert response.status_code == 403
 

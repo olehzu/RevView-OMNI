@@ -24,6 +24,9 @@ access the demo. Corporate sign-on (`OI-23`) remains open.
   fixtures with no Author or `Synthetic Author` belong to the shared demo user.
   Refuse read/assembly/export for an explicitly different Author.
 - Protect API routes by default, including tickets, reviews, export and metrics.
+  Assessment/findings routes use the same review-access dependency. Their ASS
+  caller identity and role forms remain synthetic for this shared-account demo,
+  as agreed in the review; individual role enforcement remains future work.
   Health and credential submission remain public. Static assets remain public;
   generated API documentation endpoints are disabled.
 - Logout calls the provider and always clears local credentials. If it fails,
@@ -77,10 +80,12 @@ sequenceDiagram
 | Case | Evidence |
 |---|---|
 | Anonymous API areas refused; shared user allowed; other/expired token refused | `backend/tests/test_identity.py` |
+| Assessment/findings and download routes deny anonymous/foreign-owner access | `backend/tests/test_identity.py` |
 | Sign-in returns only the approved session; logout calls provider | `backend/tests/test_identity.py` |
 | Missing/secret settings rejected; outage/throttle errors safe | `backend/tests/test_identity.py` |
 | Foreign-owner read/assembly/export refused; verified creation Author | `backend/tests/test_identity.py` and creation tests |
 | Bearer attached to API/export, expiry clears session, outage permits retry | `frontend/src/auth/session.test.ts` |
+| Actual downloadFile sends bearer, preserves bytes and clears expired sessions | `frontend/src/cls/exportArtifacts.test.ts` |
 | Sign-in markup and workspace visibility | React server-render checks |
 | Form interaction, real provider and deployment | Pending Supabase project/test-user setup and browser checks |
 
