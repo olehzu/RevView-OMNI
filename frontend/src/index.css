@@ -156,3 +156,37 @@ td {
 .section-list li {
   margin-bottom: 0.5rem;
 }
+
+/* The finding and Author Response forms: each label above its control. */
+.finding-form {
+  display: grid;
+  gap: 0.5rem;
+  max-width: 40rem;
+}
+
+.finding-form label {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.finding-form .choices {
+  display: flex;
+  gap: 1rem;
+}
+
+.finding-form .choices label {
+  display: inline-flex;
+  gap: 0.35rem;
+}
+
+.finding-form textarea {
+  min-height: 4rem;
+}
+
+.finding-form button {
+  justify-self: start;
+}
+
+.findings > li {
+  margin-bottom: 1rem;
+}

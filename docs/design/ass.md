@@ -84,6 +84,7 @@ classDiagram
         +assessments(reviewId) List~SectionAssessment~
         +save_assessment(assessment, event, expectedVersion) bool
         +comments(reviewId) List~ReviewComment~
+        +create_comment(draft, makeEvent, openStatus, matches?) CommentCreated
         +save_comment(comment, event, expectedVersion) bool
     }
     class SectionAssessment { <<new>> }
@@ -111,7 +112,7 @@ Backend, under `backend/`:
 - `app/ass/criteria.py` (new): `ChecklistCriteria`. Reads each Platform tab's Checklist Item names from the template opened by `TemplateStore` (see Key decisions for the lookup).
 - `app/ass/models.py` (new): `SectionAssessment`, `FileAssessment`, `ComplianceAnswer` (`Y`, `N`, `N/A`), `SectionResult` (`pass`, `fail`, `needs follow-up`, `deferred`), `ReviewComment`, `ResolutionStatus` (`open`, `concurred`, `disputed`), `AuthorPosition` (`concur`, `dispute`), and the response models.
 - `app/ass/identity.py` (new): the server-configured synthetic Reviewer identity, used until the Identity component supplies the authenticated principal.
-- `app/rev/repository.py` (reused, extended): assessment and Review Comment storage beside the packages, with `save_assessment` and `save_comment` inserting the record and its Audit Event under the existing lock and refusing a stale version.
+- `app/rev/repository.py` (reused, extended): assessment and Review Comment storage beside the packages, with `save_assessment`, `create_comment`, and `save_comment` inserting the record and its Audit Event under the existing lock and refusing a stale version; `create_comment` also numbers the finding and runs the 3a duplicate check in that lock hold.
 - `app/rev/models.py` (reused, extended): `ReviewPackage`, `AuditEvent`. `ReviewPackageStatus` gains "Notified", spelled as `UC-NOT-notify-reviewers` spells it. Nothing in this area moves a package into it; that transition stays with `UC-NOT-notify-reviewers`.
 - `app/rev/fixtures.py` and `app/rev/router.py` (reused, extended): seed one more Synthetic Data Review Package at startup, already "Notified", with Diffs on two Platforms, a Review Checklist with those two tabs, and a preselected Jenkins Build. It is the only way to reach assessment in the browser until `UC-NOT-notify-reviewers` is built (see Key decisions).
 - `app/rev/clock.py` (reused): the replaceable UTC clock for `updated_at_utc`, `created_at_utc`, and Audit Events.
@@ -121,10 +122,12 @@ Backend, under `backend/`:
 
 Frontend, under `frontend/`:
 
-- `src/ass/assessment.ts` (new): API calls through the trunk's `request`; grid helpers (which answers are missing, the progress label); the area's error messages for `messageFor`.
-- `src/ass/SectionAssessmentPage.tsx` (new): the section view, the grid, the result and reason, the 3a1 alerts, the section's findings, the finding form with the 2a prompt and the 3a duplicate choice, and the Author's concur/dispute form.
+- `src/ass/assessment.ts` (new): API calls through the trunk's `request`; grid helpers (which answers are missing, the progress label); the assessment error messages for `messageFor`.
+- `src/ass/findings.ts` (new): the finding API calls, the 2a prompt and 3a duplicate helpers, and the finding error messages, which extend the assessment ones.
+- `src/ass/SectionAssessmentPage.tsx` (new): the section view, the grid, the result and reason, and the 3a1 alerts; it renders `FindingsPanel` below them.
+- `src/ass/FindingsPanel.tsx` (new): the section's findings, the finding form with the 2a prompt and the 3a duplicate choice, and the Author's concur/dispute form.
 - `src/rev/ReviewPackagePage.tsx` (reused, extended): lists the Review Sections with progress and "needs follow-up", with an Assess button per section that switches to `SectionAssessmentPage` by local state (no router, as rev.md decides).
-- Tests: `src/ass/assessment.test.ts` (new). No new packages.
+- Tests: `src/ass/assessment.test.ts` and `src/ass/findings.test.ts` (new). No new packages.
 
 ## Sequence
 
@@ -205,12 +208,14 @@ sequenceDiagram
     Rv->>P: enter description and references (step 3)
     P->>API: POST /review-packages/{id}/findings (step 3)
     API->>F: create(id, reviewer, request) (step 4)
-    F->>DB: get(id), must be "Notified", and comments(id) (PRE-1)
+    F->>DB: get(id), must be "Notified" (PRE-1)
     alt not "Notified"
         F-->>P: 409 REVIEW_NOT_OPEN_FOR_ASSESSMENT (PRE-1)
     else invalid references or empty description
         F-->>P: 422 FINDING_INVALID (steps 2-3)
-    else an open finding matches and confirm_new is not set (3a)
+    else create_comment, under the lock: not "Notified" any more
+        F-->>P: 409 REVIEW_NOT_OPEN_FOR_ASSESSMENT (PRE-1)
+    else create_comment, under the lock: an open finding matches and confirm_new is not set (3a)
         F-->>P: 409 FINDING_POSSIBLE_DUPLICATE listing the matches (step 3a1)
         alt Reviewer merges into the existing finding
             Rv->>P: edit the existing finding (step 3a2)
@@ -221,7 +226,7 @@ sequenceDiagram
             P->>API: POST again with confirm_new true (step 3a2)
         end
     else valid
-        F->>DB: save_comment(finding F-n, status open, Audit Event) (step 4)
+        F->>DB: create_comment(finding, status open, Audit Event), numbered F-n under the lock (step 4)
         F-->>P: 201, the finding (step 4)
         P-->>Rv: the review shows needs follow-up (step 5)
     end
@@ -279,7 +284,7 @@ The Caller column describes permissions when `SEC-authenticated-access` lands; u
 - `alerts` entries read `{"kind": …, "detail": …}`, with `kind` one of `missing_revision` (the package's `missing` list names a file in this tab), `svn_unavailable`, `jenkins_unavailable` (the stored evidence is not `available`), `no_build` (no preselected Jenkins Build), and `no_files` (the tab lists no Changed File). Alerts never block a save.
 - A saved assessment reads `{"platform", "reviewer_identity", "result", "reason", "files": [{"path", "answers", "comment"}], "version", "updated_at_utc", "state"}`; `result` is the stored one and `state` says whether it still stands (template drift). `updated_at_utc` is the template's Review Date; the page shows it as a Central Time date (section 8.2.2).
 - Section `state`: `unassessed` with no saved assessment; `in progress` with a saved assessment and `result` `null`; otherwise the result. Only `pass`, `fail`, and `needs follow-up` are resolved; `unassessed`, `in progress`, and `deferred` are unresolved (`BR-reviewer-assessment-based-on-checklist`).
-- `needs_follow_up` is true when any Reviewer's section `state` is `fail` or `needs follow-up`, or any finding is `open` or `disputed`. It counts every Reviewer, whoever is asking. Until `UC-ASS-record-findings` is built, only the section states count. It reads the derived `state`, not the stored `result`, so it agrees with the section list: a `fail` that template drift now shows as `in progress` no longer counts until the Reviewer completes the new items, just as a 5a1 save does not count. Only the package's current tabs count; they cannot change once it is "Notified" (assembly runs only from "In preparation").
+- `needs_follow_up` is true when any Reviewer's section `state` is `fail` or `needs follow-up`, or any finding is `open` or `disputed`. It counts every Reviewer, whoever is asking, and every finding in the review. It reads the derived `state`, not the stored `result`, so it agrees with the section list: a `fail` that template drift now shows as `in progress` no longer counts until the Reviewer completes the new items, just as a 5a1 save does not count. Only the package's current tabs count; they cannot change once it is "Notified" (assembly runs only from "In preparation").
 - Statuses, results, and positions are the strings above exactly; field names are snake_case; paths are the full repository paths used in the Diffs and checklist tabs (rev.md).
 
 ### Error messages
@@ -300,7 +305,7 @@ What the pages show for each code; the code is shown in small text under the mes
 | `FINDING_NOT_FOUND` | That finding no longer exists in this review. | Reloads the findings |
 | `REVIEW_PACKAGE_NOT_FOUND` and the shared codes | As on the review package page (rev.md, Error messages). | As there |
 
-These rows live in `src/ass/assessment.ts`; the shared codes and the fallback stay in the trunk's `src/errors.ts`.
+The assessment rows live in `src/ass/assessment.ts` and the finding rows in `src/ass/findings.ts`; the shared codes and the fallback stay in the trunk's `src/errors.ts`.
 
 ## Key decisions
 
@@ -341,7 +346,8 @@ _[Only the decisions a reader could not recover from the code. **Each one names 
 - Saving replaces the Reviewer's whole assessment for that section; a file absent from `files` has no answers.
 - `line` is a string as the Reviewer typed it (for example `42` or `40-48`), trimmed; it is not checked against the Diff.
 - A finding's `checklist_item` and `file_path` are checked against the section's tab, exactly as the grid's are.
-- Finding ids are `F-1`, `F-2`, … in creation order within a review, never reused.
+- Finding ids are `F-1`, `F-2`, … in creation order within a review, never reused. The repository's `create_comment` chooses the number in the same lock hold as the insert, so two findings recorded at once never share an id, and a new finding is never answered with `FINDING_STALE`; `save_comment` is for edits and Author Responses only. `create_comment` also re-checks PRE-1 and runs the 3a duplicate check in that same lock hold, returning saved (with the numbered finding), not open, or duplicate (with the matching ids), so two identical findings sent at once cannot both be saved.
+- An edit checks a `checklist_item` against the template only when it differs from the stored one, so an edit of the wording needs no template even when the page sends every field. The page sends only the fields that changed. A merge from the 3a prompt keeps both lines (`40-48, 120`), not just the existing finding's.
 - The Reviewer may edit their own assessment and findings while the package is "Notified"; re-opened reviews are not designed.
 - "Notified" is matched exactly, the spelling `UC-NOT-notify-reviewers` uses; every other status is not open.
 - Until sign-in lands, any identity counts as assigned; tests use a test-only identity override for the second Reviewer and the Author. In local mode the page shows both the Reviewer's and the Author's forms.

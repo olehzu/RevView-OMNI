@@ -66,3 +66,46 @@ class SectionAssessment(BaseModel):
     files: list[FileAssessment]
     version: int
     updated_at_utc: datetime
+
+
+class ResolutionStatus(StrEnum):
+    """A finding's disposition: open until the Author concurs or disputes (5a)."""
+
+    OPEN = "open"
+    CONCURRED = "concurred"
+    DISPUTED = "disputed"
+
+
+FOLLOW_UP_RESOLUTIONS = frozenset({ResolutionStatus.OPEN, ResolutionStatus.DISPUTED})
+"""A finding in one of these makes the review need follow-up (step 5, 5a2)."""
+
+
+class AuthorPosition(StrEnum):
+    CONCUR = "concur"
+    DISPUTE = "dispute"
+
+
+class ReviewComment(BaseModel):
+    """A finding (UC-ASS-record-findings): what a Reviewer records against a section,
+    optionally tied to a Checklist Item, a Changed File, and a line."""
+
+    review_id: str
+    finding_id: str
+    """``F-<n>``, numbered in creation order within the review, never reused."""
+    platform: Platform
+    reviewer_identity: str
+    description: str
+    checklist_item: str | None
+    file_path: str | None
+    line: str | None
+    """As the Reviewer typed it, for example ``42`` or ``40-48``; needs ``file_path``."""
+    resolution_status: ResolutionStatus
+    author_position: AuthorPosition | None
+    author_response_text: str | None
+    version: int
+    created_at_utc: datetime
+    updated_at_utc: datetime
+
+    @property
+    def number(self) -> int:
+        return int(self.finding_id.removeprefix("F-"))

@@ -1,8 +1,8 @@
 """UC-ASS-assess-review-section: steps 1, 2, and 5, with 3a1 and 5a1 (design/ass.md).
 
 A Review Section is one tab of the package's Review Checklist (``OI-45``). Progress,
-the section state, and ``needs_follow_up`` are derived from the stored assessments each
-time they are read; no package status is added.
+the section state, and ``needs_follow_up`` are derived from the stored assessments and
+findings each time they are read; no package status is added.
 """
 
 import logging
@@ -21,6 +21,7 @@ from app.ass.errors import (
 )
 from app.ass.models import (
     FINAL_RESULTS,
+    FOLLOW_UP_RESOLUTIONS,
     FOLLOW_UP_STATES,
     ComplianceAnswer,
     FileAssessment,
@@ -202,7 +203,11 @@ class AssessmentService:
         package = self._package(review_id)
         saved = self._repository.assessments(review_id)
         sections = []
-        needs_follow_up = False
+        # UC-ASS-record-findings step 5 and 5a2: an open or disputed finding.
+        needs_follow_up = any(
+            c.resolution_status in FOLLOW_UP_RESOLUTIONS
+            for c in self._repository.comments(review_id)
+        )
         for tab in _tabs(package):
             grid = self._grid(tab)
             entries = [
@@ -210,8 +215,7 @@ class AssessmentService:
                 for a in saved
                 if a.platform == tab.platform
             ]
-            # 4a: any Reviewer's section reads fail or needs follow-up. Findings join
-            # this when UC-ASS-record-findings is built (design/ass.md, API contract).
+            # 4a: any Reviewer's section reads fail or needs follow-up.
             needs_follow_up |= any(e["state"] in FOLLOW_UP_STATES for e in entries)
             sections.append({"platform": tab.platform, "assessments": entries})
         return {"sections": sections, "needs_follow_up": needs_follow_up}

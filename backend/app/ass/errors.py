@@ -51,3 +51,49 @@ class AssessmentStale(AppError):
             "ASSESSMENT_STALE",
             "The assessment was changed since it was read; reload it and try again.",
         )
+
+
+class FindingInvalid(AppError):
+    """``problem`` names what is wrong; nothing is saved."""
+
+    def __init__(self, problem: str) -> None:
+        super().__init__(422, "FINDING_INVALID", problem)
+
+
+class FindingPossibleDuplicate(AppError):
+    """3a1: names the matching open findings by id; nothing is saved."""
+
+    def __init__(self, platform: str, finding_ids: list[str]) -> None:
+        verb = "is" if len(finding_ids) == 1 else "are"
+        super().__init__(
+            409,
+            "FINDING_POSSIBLE_DUPLICATE",
+            f"{', '.join(finding_ids)} {verb} open in the {platform} section "
+            "with the same file and Checklist Item",
+        )
+
+
+class FindingNotOpen(AppError):
+    def __init__(self) -> None:
+        super().__init__(
+            409,
+            "FINDING_NOT_OPEN",
+            "The Author has already responded to this finding, "
+            "so it can no longer be edited.",
+        )
+
+
+class FindingStale(AppError):
+    def __init__(self) -> None:
+        super().__init__(
+            409,
+            "FINDING_STALE",
+            "The finding was changed since it was read; reload it and try again.",
+        )
+
+
+class FindingNotFound(AppError):
+    def __init__(self) -> None:
+        super().__init__(
+            404, "FINDING_NOT_FOUND", "The review package has no such finding."
+        )
