@@ -1,0 +1,23 @@
+:root {
+  --ui-canvas: #f7f7fb;
+  --ui-surface: #fff;
+  --ui-subtle: #f3f2f8;
+  --ui-text: #232139;
+  --ui-muted: #625e75;
+  --ui-border: #dedce8;
+  --ui-border-control: #8f899f;
+  --ui-accent: #5736a4;
+  --ui-accent-hover: #442584;
+  --ui-accent-soft: #efe9fc;
+  --ui-focus: #693dc9;
+  --ui-danger: #a62947;
+  --ui-warning-surface: #fff4dd;
+  --ui-shadow-raised: 0 2px 5px rgb(42 28 72 / 5%);
+  --ui-radius: 0.5rem;
+  --ui-space-1: 0.25rem;
+  --ui-space-2: 0.5rem;
+  --ui-space-3: 0.75rem;
+  --ui-space-4: 1rem;
+  --ui-space-6: 1.5rem;
+  --ui-space-8: 2rem;
+}

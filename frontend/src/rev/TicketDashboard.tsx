@@ -1,3 +1,8 @@
+import { Badge } from "../ui/Badge";
+import { ticketStatusTone } from "./statusTone";
+import { Button } from "../ui/Button";
+import { Field, Select } from "../ui/Field";
+import { Alert } from "../ui/Alert";
 import { useEffect, useState } from "react";
 import {
   filterTickets,
@@ -61,47 +66,56 @@ function TicketDashboard({
 
   return (
     <section aria-labelledby="ticket-dashboard-heading">
-      <h1 id="ticket-dashboard-heading">Jira Tickets</h1>
-      {error && (
-        <div className="error" role="alert">
-          {error}
+      <header className="page-heading">
+        <div>
+          <p className="page-context">Review Preparation</p>
+          <h1 id="ticket-dashboard-heading">Jira Tickets</h1>
         </div>
-      )}
-      <button type="button" onClick={() => void loadTickets()} disabled={busy}>
-        Retry ticket list
-      </button>
+        <Button
+          loading={busy && tickets.length === 0 && !error}
+          disabled={busy}
+          onClick={() => void loadTickets()}
+        >
+          Refresh tickets
+        </Button>
+      </header>
+      {error && <Alert tone="danger" announcement="assertive" title={error} />}
       <div className="ticket-filters">
-        <label>
-          Owner
-          <select
-            value={ownerFilter}
-            onChange={(event) => setOwnerFilter(event.currentTarget.value)}
-          >
-            <option value="">All owners</option>
-            {owners.map((owner) => (
-              <option key={owner} value={owner}>
-                {owner}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Status
-          <select
-            value={statusFilter}
-            onChange={(event) => setStatusFilter(event.currentTarget.value)}
-          >
-            <option value="">All statuses</option>
-            {statuses.map((status) => (
-              <option key={status} value={status}>
-                {status}
-              </option>
-            ))}
-          </select>
-        </label>
+        <Field label="Owner">
+          {(control) => (
+            <Select
+              {...control}
+              value={ownerFilter}
+              onChange={(event) => setOwnerFilter(event.currentTarget.value)}
+            >
+              <option value="">All owners</option>
+              {owners.map((owner) => (
+                <option key={owner} value={owner}>
+                  {owner}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+        <Field label="Status">
+          {(control) => (
+            <Select
+              {...control}
+              value={statusFilter}
+              onChange={(event) => setStatusFilter(event.currentTarget.value)}
+            >
+              <option value="">All statuses</option>
+              {statuses.map((status) => (
+                <option key={status} value={status}>
+                  {status}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
       </div>
       {filteredTickets.length === 0 && !error ? (
-        <p>
+        <p className="empty-state" role="status">
           {busy
             ? "Loading tickets…"
             : tickets.length === 0
@@ -111,7 +125,7 @@ function TicketDashboard({
       ) : (
         <div className="ticket-grid">
           {filteredTickets.map((ticket) => (
-            <button
+            <Button
               type="button"
               className="ticket-tile"
               key={ticket.key}
@@ -119,23 +133,31 @@ function TicketDashboard({
               disabled={busy}
               aria-pressed={selected?.key === ticket.key}
             >
-              <strong>{ticket.key}</strong>
-              <span>{ticket.title}</span>
-              <span>Status: {ticket.status}</span>
-              <span>Owner: {ticket.owner}</span>
-            </button>
+              <span className="ticket-tile-top">
+                <strong>{ticket.key}</strong>
+                <Badge tone={ticketStatusTone(ticket.status)}>
+                  {ticket.status}
+                </Badge>
+              </span>
+              <span className="ticket-title">{ticket.title}</span>
+              <span className="ticket-owner">Owner: {ticket.owner}</span>
+            </Button>
           ))}
         </div>
       )}
 
       {selected && (
         <section className="ticket-detail" aria-label="Ticket details">
-          <h3>{selected.key}</h3>
+          <h2>
+            {selected.key}: {selected.title}
+          </h2>
           <dl className="facts">
-            <dt>Title</dt>
-            <dd>{selected.title}</dd>
             <dt>Status</dt>
-            <dd>{selected.status}</dd>
+            <dd>
+              <Badge tone={ticketStatusTone(selected.status)}>
+                {selected.status}
+              </Badge>
+            </dd>
             <dt>Owner</dt>
             <dd>{selected.owner}</dd>
             <dt>Assignee</dt>
@@ -149,9 +171,13 @@ function TicketDashboard({
             <dt>Description</dt>
             <dd>{selected.description || "No description provided."}</dd>
           </dl>
-          <button type="button" onClick={() => onReview(selected)}>
+          <Button
+            variant="primary"
+            type="button"
+            onClick={() => onReview(selected)}
+          >
             Review
-          </button>
+          </Button>
         </section>
       )}
     </section>

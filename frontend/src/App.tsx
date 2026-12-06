@@ -1,5 +1,4 @@
 import { useState } from "react";
-import AppLayout from "./AppLayout";
 import AuthGate from "./auth/AuthGate";
 import ReviewCreationPage from "./rev/ReviewCreationPage";
 import ReviewPackagePage from "./rev/ReviewPackagePage";
@@ -34,7 +33,7 @@ function Workspace() {
   }
 
   return (
-    <AppLayout>
+    <>
       {screen === "dashboard" && (
         <TicketDashboard
           onReview={(ticket) => {
@@ -57,7 +56,7 @@ function Workspace() {
           onBackToDashboard={showDashboard}
         />
       )}
-    </AppLayout>
+    </>
   );
 }
 

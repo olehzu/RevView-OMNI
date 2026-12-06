@@ -1,3 +1,5 @@
+import { Button } from "../ui/Button";
+import { Alert } from "../ui/Alert";
 import { useState } from "react";
 import { messageFor } from "../errors";
 import { type ReviewPackage, safeLink } from "../rev/reviewPackage";
@@ -92,25 +94,34 @@ function ExportPanel({
 
   const link = result === null ? null : safeLink(result.folder_link);
   return (
-    <section aria-label="Export to SVN">
-      <button
+    <section
+      className="workspace-panel export-panel"
+      aria-labelledby="export-heading"
+    >
+      <h2 id="export-heading">Review artifacts</h2>
+      <Button
+        variant={canExport(pkg) ? "primary" : "secondary"}
+        loading={exporting}
         type="button"
         onClick={() => void runExport()}
         disabled={busy || exporting || downloading !== null || !canExport(pkg)}
       >
         {exporting ? "Exporting…" : "Export to SVN"}
-      </button>
+      </Button>
 
       {error && (
-        <div className="error" role="alert">
-          <p>{error.message}</p>
+        <Alert tone="danger" announcement="assertive" title={error.message}>
           <small>{error.code}</small>
-        </div>
+        </Alert>
       )}
 
       {result && (
-        <div role="status">
-          <p>Exported to SVN.</p>
+        <div className="export-result">
+          <Alert
+            tone="success"
+            announcement="polite"
+            title="Exported to SVN."
+          />
           <dl className="facts">
             <dt>SVN folder</dt>
             <dd>
@@ -125,26 +136,29 @@ function ExportPanel({
             <dt>Revision</dt>
             <dd>{result.revision}</dd>
           </dl>
-          <ul>
+          <ul className="export-file-list">
             {result.files.map((name) => (
               <li key={name}>
-                <button
+                <Button
                   type="button"
                   onClick={() => void runDownload(name, result.revision)}
+                  loading={downloading === name}
                   disabled={downloading !== null}
                   title={`Download ${name} at Revision ${result.revision}`}
                 >
                   <code>{name}</code>
-                </button>
-                {downloading === name && <span> Downloading…</span>}
+                </Button>
               </li>
             ))}
           </ul>
           {downloadError && (
-            <div className="error" role="alert">
-              <p>{downloadError.message}</p>
+            <Alert
+              tone="danger"
+              announcement="assertive"
+              title={downloadError.message}
+            >
               <small>{downloadError.code}</small>
-            </div>
+            </Alert>
           )}
         </div>
       )}

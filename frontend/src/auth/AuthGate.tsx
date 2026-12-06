@@ -1,3 +1,6 @@
+import { Button } from "../ui/Button";
+import { Field, TextInput } from "../ui/Field";
+import { Alert } from "../ui/Alert";
 import {
   useState,
   useSyncExternalStore,
@@ -19,7 +22,7 @@ const messages: AreaMessages = {
     "Only the shared test account can access this demo. Ask your team for its sign-in details.",
 };
 
-function AuthPage() {
+function AuthPage({ notice }: { notice: string }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -45,37 +48,42 @@ function AuthPage() {
     <AppLayout>
       <section className="auth-card" aria-labelledby="auth-title">
         <p className="auth-eyebrow">Synthetic demo</p>
+        {notice && (
+          <Alert tone="warning" announcement="polite" title={notice} />
+        )}
         <h1 id="auth-title">Sign in to RevView/OMNI</h1>
         <p>Use the shared test account provided by your team.</p>
         {error && (
-          <p className="error" role="alert">
-            {error}
-          </p>
+          <Alert tone="danger" announcement="assertive" title={error} />
         )}
         <form onSubmit={(event) => void submit(event)} className="auth-form">
-          <label htmlFor="auth-email">Email</label>
-          <input
-            id="auth-email"
-            type="email"
-            autoComplete="username"
-            required
-            value={email}
-            disabled={busy}
-            onChange={(event) => setEmail(event.target.value)}
-          />
-          <label htmlFor="auth-password">Password</label>
-          <input
-            id="auth-password"
-            type="password"
-            autoComplete="current-password"
-            required
-            value={password}
-            disabled={busy}
-            onChange={(event) => setPassword(event.target.value)}
-          />
-          <button type="submit" disabled={busy}>
+          <Field label="Email" required>
+            {(control) => (
+              <TextInput
+                {...control}
+                type="email"
+                autoComplete="username"
+                value={email}
+                disabled={busy}
+                onChange={(event) => setEmail(event.target.value)}
+              />
+            )}
+          </Field>
+          <Field label="Password" required>
+            {(control) => (
+              <TextInput
+                {...control}
+                type="password"
+                autoComplete="current-password"
+                value={password}
+                disabled={busy}
+                onChange={(event) => setPassword(event.target.value)}
+              />
+            )}
+          </Field>
+          <Button variant="primary" type="submit" loading={busy}>
             {busy ? "Please wait…" : "Sign in"}
-          </button>
+          </Button>
         </form>
         <p className="auth-footnote">
           This workspace contains synthetic data. Reloading the page or an
@@ -107,22 +115,20 @@ export default function AuthGate({ children }: { children: ReactNode }) {
     );
     setBusy(false);
   }
-  if (session === null)
-    return (
-      <>
-        {notice && <p role="status">{notice}</p>}
-        <AuthPage />
-      </>
-    );
+  if (session === null) return <AuthPage notice={notice} />;
+
   return (
-    <>
-      <div className="auth-toolbar">
-        <span>Shared test account</span>
-        <button type="button" disabled={busy} onClick={() => void signOut()}>
-          {busy ? "Signing out…" : "Sign out"}
-        </button>
-      </div>
+    <AppLayout
+      toolbar={
+        <div className="auth-toolbar">
+          <span>Shared test account</span>
+          <Button loading={busy} onClick={() => void signOut()}>
+            {busy ? "Signing out…" : "Sign out"}
+          </Button>
+        </div>
+      }
+    >
       {children}
-    </>
+    </AppLayout>
   );
 }

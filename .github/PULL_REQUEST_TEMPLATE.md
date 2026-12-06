@@ -28,3 +28,9 @@ Traces to: <!-- UC-<AREA>-<slug>, BR-<slug>, docs/design/<area>.md, or "none: re
      shared code, a glossary term or business rule others cite) and where to start reading.
      For a design: the decisions most likely to be wrong, and any change to the
      architecture-of-record. -->
+
+## Frontend criteria
+<!-- Remove this section if the PR does not change the UI. -->
+- [ ] Reused shared controls and tokens. Named any new primitive, variant, or exception in Reviewer focus.
+- [ ] Updated the component gallery for new or changed shared variants and states, where applicable.
+- [ ] Recorded desktop and narrow-width checks, keyboard and focus checks, and evidence for the affected UI states under How it was verified.

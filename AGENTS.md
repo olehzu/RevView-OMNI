@@ -38,6 +38,8 @@ Read this at the start of every session. Each rule cites where it lives; follow 
 
 ## Working rules
 
+- For frontend changes, follow [Frontend UI conventions](docs/design/architectural-design.md#8212-frontend-ui-conventions).
+- Before committing a frontend change, reuse the shared React controls and design tokens, and update the component gallery when a shared component or state changes.
 - Start every Python file with a nonempty module docstring that describes its purpose.
 - Use the glossary's terms in code, tests, and messages.
 - Design consistency: before requesting review, cross-check each flow's conditions, actions, status changes, and error behavior across the key decisions, sequence diagrams, API/error tables, and test rows; resolve contradictions before implementation ([source: Ethan's review of #52](https://github.com/olehzu/RevView-OMNI/pull/52#issuecomment-6831149937)).

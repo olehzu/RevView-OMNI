@@ -35,6 +35,8 @@ State a short plan and go on to Phase 3 without waiting:
 
 - **Acceptance criteria**: the main flow and every extension, as testable outcomes.
 - **Back end and front end changes**, realizing the design's components and API contract, including who may call each endpoint and how that is enforced.
+- **Frontend reuse:** for UI work, inspect `frontend/src/ui/` and the component gallery, then name the shared components and tokens the changed screens will use.
+- If a shared control needs a new variant or state, describe the change to the primitive and its gallery example before implementing the feature.
 - **Tests**: every row of the design's test list, mapped to the code that will make it pass. An extension with no test is an untested requirement.
 - **Where the plan departs from the design**, if anywhere. A departure updates the design in Phase 3.
 - **The trunk**: which commits are shared code (code many flows depend on, code that changes behavior existing users rely on, or code that is hard to roll back), and which are leaves.
@@ -53,6 +55,9 @@ Work on a branch, never on `main`, and **commit in steps a reviewer can read, cu
 
 Inside each commit, follow the project's conventions and the design. Keep the change to this use case: a rename, a tidier method, or a convention fixed elsewhere is listed under Reviewer focus as a follow-up, not made. **Keep the design honest:** if the build forced a change from the design, update `docs/design/<area>.md` to describe what was built.
 
+For each UI commit, apply [Frontend UI conventions](../../docs/design/architectural-design.md#8212-frontend-ui-conventions) and run `npm run lint` from `frontend/`.
+Keep workflow behavior and domain status mappings in the owning feature while sharing the presentation in `frontend/src/ui/`.
+
 ## Phase 4: test and verify
 
 1. **Every row of the design's test list has a test,** the main flow and every extension. A test asserts what the use case and its rules require (its oracle), not what the code happens to return.
@@ -60,6 +65,8 @@ Inside each commit, follow the project's conventions and the design. Keep the ch
 3. **Run the full test suites** once every commit is in, and make them pass. If they take long, the developer may run them; report the result either way.
 4. **Run the feature** where practical and confirm the main success scenario behaves as the use case says.
 5. **Report faithfully** what passed, what was skipped, and why.
+6. For a UI change, review the affected screens at narrow and desktop widths with keyboard navigation and visible focus.
+   Check the states the flow exposes and record any browser verification that could not be run.
 
 ## Phase 5: trace it back
 
@@ -74,5 +81,6 @@ Keep the commits separate. Draft the description from `.github/PULL_REQUEST_TEMP
 - **Traces to:** the use case and `docs/design/<area>.md`.
 - **How it was verified:** under Verified, each test-list row and the test that covers it, and what Phase 4 ran. Under Not verified, every extension the row marks untested and anything skipped. Never state a confidence level.
 - **Reviewer focus:** which commit is the trunk, any refactor commit and why the use case needed it, every change to shared code (a new access rule first), and any change to the design, named as a design change.
+- **Frontend criteria:** for UI changes, fill in the shared component and token checklist and include review evidence for the affected screens or gallery examples.
 
 Recommend a fresh-context review (a new session, or `/code-review`) before a human reviewer, with its findings added under How it was verified. Then tell the developer the pull request is ready for **a teammate who did not write it**, and that once it merges they close the use case (the [method](https://washingtonwei.github.io/cosc-40943/method/), Phase C) before starting the next.

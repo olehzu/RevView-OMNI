@@ -1,0 +1,220 @@
+@import "./tokens.css";
+
+.ui-button {
+  min-height: 2.375rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ui-space-2);
+  padding: 0.45rem var(--ui-space-3);
+  border: 1px solid var(--ui-border-control);
+  border-radius: var(--ui-radius);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.ui-button:hover:not(:disabled) {
+  background: var(--ui-subtle);
+}
+.ui-button--primary {
+  background: var(--ui-accent);
+  border-color: transparent;
+  color: white;
+}
+.ui-button--primary:hover:not(:disabled) {
+  background: var(--ui-accent-hover);
+}
+.ui-button--quiet {
+  border-color: transparent;
+  color: var(--ui-accent);
+}
+.ui-button--danger {
+  color: var(--ui-danger);
+}
+.ui-button--danger:hover:not(:disabled) {
+  background: #fcecf1;
+}
+
+.ui-button:disabled:not([aria-busy="true"]),
+.ui-control:disabled {
+  background: var(--ui-subtle);
+  border-color: var(--ui-border);
+  color: var(--ui-muted);
+  cursor: not-allowed;
+}
+
+.ui-button[aria-busy="true"] {
+  cursor: wait;
+}
+.ui-button:focus-visible,
+.ui-control:focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 3px;
+}
+
+.ui-spinner {
+  width: 0.8rem;
+  height: 0.8rem;
+  border: 2px solid currentColor;
+  border-inline-end-color: transparent;
+  border-radius: 50%;
+  animation: ui-spin 0.75s linear infinite;
+}
+
+@keyframes ui-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ui-spinner {
+    animation: none;
+  }
+}
+
+.ui-tone--neutral {
+  --tone-bg: #efedf4;
+  --tone-text: #504861;
+  --tone-border: #ded9e8;
+}
+.ui-tone--info {
+  --tone-bg: #edf1ff;
+  --tone-text: #334c94;
+  --tone-border: #cdd7fa;
+}
+.ui-tone--success {
+  --tone-bg: #e8f6ef;
+  --tone-text: #226047;
+  --tone-border: #b9e1cd;
+}
+.ui-tone--warning {
+  --tone-bg: var(--ui-warning-surface);
+  --tone-text: #785413;
+  --tone-border: #f1d49b;
+}
+.ui-tone--danger {
+  --tone-bg: #fcecf1;
+  --tone-text: #922a49;
+  --tone-border: #edc1ce;
+}
+
+.ui-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  padding: 0.2rem 0.55rem;
+  border-radius: 2rem;
+  background: var(--tone-bg);
+  color: var(--tone-text);
+  font-size: 0.75rem;
+  font-weight: 650;
+}
+
+.ui-badge-dot {
+  width: 0.4rem;
+  height: 0.4rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.ui-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ui-space-3);
+  padding: var(--ui-space-3);
+  background: var(--tone-bg);
+  color: var(--tone-text);
+  border: 1px solid var(--tone-border);
+  border-radius: var(--ui-radius);
+  font-size: 0.875rem;
+}
+
+.ui-alert-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 1.1rem;
+  height: 1.1rem;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  margin-top: 0.1rem;
+  font-size: 0.7rem;
+  font-weight: 750;
+}
+
+.ui-alert-body {
+  margin-top: var(--ui-space-1);
+}
+.ui-field {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+  font-size: 0.875rem;
+}
+.ui-field label {
+  font-weight: 650;
+}
+.ui-field label span,
+.ui-field-error {
+  color: var(--ui-danger);
+}
+.ui-field-hint {
+  color: var(--ui-muted);
+}
+
+.ui-control {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 2.375rem;
+  padding: 0.45rem var(--ui-space-3);
+  border: 1px solid var(--ui-border-control);
+  border-radius: var(--ui-radius);
+  color: var(--ui-text);
+  background: var(--ui-surface);
+  font: inherit;
+}
+
+.ui-control[aria-invalid="true"] {
+  border-color: var(--ui-danger);
+}
+
+.ui-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+  font-size: 1rem;
+  font-weight: 780;
+  white-space: nowrap;
+  letter-spacing: -0.025em;
+}
+
+.ui-brand-suffix {
+  color: var(--ui-muted);
+  font-weight: 550;
+}
+
+.ui-brand-mark {
+  display: grid;
+  place-content: center;
+  flex: 0 0 2rem;
+  height: 2rem;
+  gap: 3px;
+  border-radius: 0.55rem;
+  background: var(--ui-accent);
+}
+
+.ui-brand-mark span {
+  width: 0.8rem;
+  height: 3px;
+  border-radius: 3px;
+  background: white;
+  transform: skewX(-26deg);
+}
+
+.ui-brand-mark span + span {
+  width: 0.55rem;
+  background: var(--ui-accent-soft);
+}
