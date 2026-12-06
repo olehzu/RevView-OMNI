@@ -46,6 +46,12 @@ creation audit events are kept in memory and are cleared when the backend restar
 existing `rev-0001` package can still be loaded at
 http://localhost:5173/?review=rev-0001 by pressing Load.
 
+## Preview shared UI components
+
+From `frontend/`, run `npm run dev` and open [the component gallery](http://localhost:5173/?view=components).
+The gallery runs in development with Synthetic Data and does not need the backend.
+It includes shared control states and an interactive Ticket Dashboard preview.
+
 ## Checks before pushing
 
 Pull requests to `main` run these checks (`.github/workflows/pull-request.yml`); run them first so a red run is never a surprise.
