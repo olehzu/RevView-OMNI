@@ -65,6 +65,7 @@ class Grid:
     items: list[str]
 
     def gaps(self, assessment: SectionAssessment) -> list[tuple[str, str]]:
+        """List unanswered (Changed File path, Checklist Item) pairs in grid order."""
         answered = {f.path: f.answers for f in assessment.files}
         return [
             (path, item)
@@ -75,6 +76,7 @@ class Grid:
 
     @property
     def total(self) -> int:
+        """Count the cells in the current per-file compliance grid."""
         return len(self.paths) * len(self.items)
 
     def state(self, assessment: SectionAssessment | None) -> SectionState:
@@ -89,6 +91,7 @@ class Grid:
         return SectionState(assessment.result.value)
 
     def progress(self, assessment: SectionAssessment | None) -> dict[str, Any]:
+        """Report the derived state and count answers against the current grid."""
         gaps = self.gaps(assessment) if assessment else None
         return {
             "state": self.state(assessment),
@@ -106,6 +109,7 @@ def _platform(value: str) -> Platform:
 
 
 def _tab(package: ReviewPackage, platform: Platform) -> ReviewChecklistTab:
+    """Resolve a Platform to its Review Section or report that the section is missing."""
     tabs = package.review_checklist.tabs if package.review_checklist else []
     for tab in tabs:
         if tab.platform == platform:
@@ -114,6 +118,7 @@ def _tab(package: ReviewPackage, platform: Platform) -> ReviewChecklistTab:
 
 
 def _tabs(package: ReviewPackage) -> list[ReviewChecklistTab]:
+    """Return the package's Review Sections in checklist order."""
     tabs = package.review_checklist.tabs if package.review_checklist else []
     return sorted(tabs, key=lambda t: _PLATFORMS.index(t.platform))
 
@@ -133,6 +138,7 @@ def assessment_data(assessment: SectionAssessment, grid: Grid) -> dict[str, Any]
 
 
 def _gap_data(gaps: list[tuple[str, str]]) -> list[dict[str, str]]:
+    """Serialize unanswered cells for the assessment response."""
     return [{"path": path, "checklist_item": item} for path, item in gaps]
 
 
@@ -177,23 +183,30 @@ def _alerts(package: ReviewPackage, tab: ReviewChecklistTab) -> list[dict[str, s
 
 
 class AssessmentService:
+    """Read Review Section evidence and save versioned Reviewer assessments."""
+
     def __init__(
         self,
         repository: ReviewPackageRepository,
         criteria: ChecklistCriteria,
         clock: Callable[[], datetime],
     ) -> None:
+        """Use the supplied repository, template criteria reader, and assessment clock."""
         self._repository = repository
         self._criteria = criteria
         self._clock = clock
 
     def _package(self, review_id: str) -> ReviewPackage:
+        """Load a Review Package or raise its stable lookup error."""
         package = self._repository.get(review_id)
         if package is None:
             raise ReviewPackageNotFound()
         return package
 
     def _grid(self, tab: ReviewChecklistTab) -> Grid:
+        """Build the compliance grid from the section's files and current template
+        items.
+        """
         return Grid(
             paths=list(tab.changed_files), items=self._criteria.items(tab.platform)
         )
@@ -282,7 +295,26 @@ class AssessmentService:
         reason: str | None,
         version: int,
     ) -> dict[str, Any]:
-        """Step 5 and 5a1. Saving replaces the Reviewer's whole assessment."""
+        """Replace the Reviewer's assessment and record its audit event.
+
+        Args:
+            review_id: ID of a Notified Review Package.
+            platform: Platform whose Review Section is being assessed.
+            reviewer: Identity used to scope the assessment.
+            files: Complete replacement set of file answers and comments.
+            result: Requested Section Result, if one was selected.
+            reason: Reviewer note required when the result is deferred.
+            version: Expected stored version. Use zero for the first save.
+
+        Returns:
+            The saved assessment, derived progress, and unanswered grid cells.
+            The result_applied flag indicates whether a requested final result
+            could be saved with the grid.
+
+        Raises:
+            AppError: The package, section, template, inputs, or version prevent a save.
+            ValueError: The assessment clock returned a naive timestamp.
+        """
         try:
             data = self._save(
                 review_id, platform, reviewer, files, result, reason, version
@@ -303,6 +335,7 @@ class AssessmentService:
         reason: str | None,
         version: int,
     ) -> dict[str, Any]:
+        """Validate and atomically store an assessment with its audit event."""
         package = self._package(review_id)
         section_platform = _platform(platform)
         if package.status != ReviewPackageStatus.NOTIFIED:
@@ -369,6 +402,7 @@ def _text(value: str | None) -> str | None:
 
 
 def _result(value: str | None) -> SectionResult | None:
+    """Parse the optional Section Result or report an unsupported value."""
     if value is None:
         return None
     try:

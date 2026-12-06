@@ -30,14 +30,17 @@ from app.integration.svn import FakeSvnAdapter, SvnChangedFile, check_commit_pat
 def test_ticket_key_match_is_case_sensitive_and_not_followed_by_a_digit(
     text: str, expected: bool
 ):
+    """Verify that ticket key match is case-sensitive and not followed by a digit."""
     assert contains_ticket_key(text, "SYN-1") is expected
 
 
 def _file(path: str) -> SvnChangedFile:
+    """Build synthetic SVN Changed File evidence for the requested path."""
     return SvnChangedFile(path=path, revision="1", repository_link="link", diff="d")
 
 
 def test_svn_fake_finds_only_branches_matching_the_ticket_key():
+    """Verify that SVN fake finds only branches matching the ticket key."""
     svn = FakeSvnAdapter(
         branches={
             "SYN-1-timer-fix": [],
@@ -51,6 +54,7 @@ def test_svn_fake_finds_only_branches_matching_the_ticket_key():
 
 
 def test_svn_fake_returns_the_branch_files():
+    """Verify that SVN fake returns the branch files."""
     files = [_file("tools/shared/branches/SYN-1-timer-fix/src/timer.py")]
     svn = FakeSvnAdapter(branches={"SYN-1-timer-fix": files})
 
@@ -60,6 +64,7 @@ def test_svn_fake_returns_the_branch_files():
 
 @pytest.mark.parametrize("method", ["find_branches", "changed_files"])
 def test_svn_fake_outage_raises_unavailable_naming_svn(method: str):
+    """Verify that SVN fake outage raises unavailable naming SVN."""
     call = getattr(FakeSvnAdapter(branches={}, fail_on={method}), method)
 
     with pytest.raises(IntegrationUnavailable) as raised:
@@ -69,6 +74,7 @@ def test_svn_fake_outage_raises_unavailable_naming_svn(method: str):
 
 
 def test_svn_fake_records_each_commit_with_a_new_revision():
+    """Verify that SVN fake records each commit with a new revision."""
     svn = FakeSvnAdapter(branches={})
     files = {"a.xlsx": b"x", "b.diff": b"y"}
 
@@ -82,6 +88,7 @@ def test_svn_fake_records_each_commit_with_a_new_revision():
 
 
 def test_svn_fake_refusal_raises_refused_and_commits_nothing():
+    """Verify that SVN fake refusal raises refused and commits nothing."""
     svn = FakeSvnAdapter(branches={}, refuse_on={"commit_files"})
 
     with pytest.raises(IntegrationRefused) as raised:
@@ -92,6 +99,7 @@ def test_svn_fake_refusal_raises_refused_and_commits_nothing():
 
 
 def test_svn_fake_outage_on_commit_commits_nothing():
+    """Verify that SVN fake outage on commit commits nothing."""
     svn = FakeSvnAdapter(branches={}, fail_on={"commit_files"})
 
     with pytest.raises(IntegrationUnavailable):
@@ -101,6 +109,7 @@ def test_svn_fake_outage_on_commit_commits_nothing():
 
 
 def test_svn_fake_reads_a_file_as_committed_at_or_before_the_revision():
+    """Verify that SVN fake reads a file as committed at or before the revision."""
     svn = FakeSvnAdapter(branches={})
     first = int(svn.commit_files("reviews/SYN-1", {"a.diff": b"one"}, "m"))
     second = int(svn.commit_files("reviews/SYN-1", {"a.diff": b"two"}, "m"))
@@ -114,6 +123,7 @@ def test_svn_fake_reads_a_file_as_committed_at_or_before_the_revision():
 
 
 def test_svn_fake_outage_on_read_raises_unavailable():
+    """Verify that SVN fake outage on read raises unavailable."""
     svn = FakeSvnAdapter(branches={}, fail_on={"read_file"})
     revision = int(svn.commit_files("reviews/SYN-1", {"a.diff": b"x"}, "m"))
 
@@ -122,6 +132,7 @@ def test_svn_fake_outage_on_read_raises_unavailable():
 
 
 def test_svn_fake_repository_link_uses_its_link_base():
+    """Verify that SVN fake repository link uses its link base."""
     svn = FakeSvnAdapter(branches={}, link_base="https://svn.example.invalid/repo")
 
     assert (
@@ -144,11 +155,13 @@ def test_svn_fake_repository_link_uses_its_link_base():
 def test_check_commit_paths_refuses_anything_that_leaves_the_folder(
     folder: str, name: str
 ):
+    """Verify that check commit paths refuses anything that leaves the folder."""
     with pytest.raises(ValueError):
         check_commit_paths(folder, [name])
 
 
 def _build(number: int, name: str, branch: str, description: str = "") -> JenkinsBuild:
+    """Build synthetic Jenkins evidence for ticket and branch matching tests."""
     return JenkinsBuild(
         build_number=number,
         name=name,
@@ -160,6 +173,9 @@ def _build(number: int, name: str, branch: str, description: str = "") -> Jenkin
 
 
 def test_jenkins_fake_matches_key_in_name_or_description_and_the_branch_parameter():
+    """Verify that Jenkins fake matches key in name or description and the branch
+    parameter.
+    """
     jenkins = FakeJenkinsAdapter(
         builds=[
             _build(1, "SYN-1 timer fix", "SYN-1-timer-fix"),
@@ -177,6 +193,7 @@ def test_jenkins_fake_matches_key_in_name_or_description_and_the_branch_paramete
 
 
 def test_jenkins_fake_outage_raises_unavailable_naming_jenkins():
+    """Verify that Jenkins fake outage raises unavailable naming Jenkins."""
     jenkins = FakeJenkinsAdapter(builds=[], fail_on={"find_builds"})
 
     with pytest.raises(IntegrationUnavailable) as raised:

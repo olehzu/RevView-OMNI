@@ -14,12 +14,16 @@ from app.rev.models import Platform
 
 
 class ComplianceAnswer(StrEnum):
+    """Represent the compliance answers used in the Review Checklist."""
+
     Y = "Y"
     N = "N"
     NOT_APPLICABLE = "N/A"
 
 
 class SectionResult(StrEnum):
+    """Represent the Reviewer's selected outcome for one Review Section."""
+
     PASS = "pass"
     FAIL = "fail"
     NEEDS_FOLLOW_UP = "needs follow-up"
@@ -49,6 +53,8 @@ so a result that template drift reopens no longer counts (design/ass.md)."""
 
 
 class FileAssessment(BaseModel):
+    """Store answers by Checklist Item and an optional comment for one Changed File."""
+
     path: str
     answers: dict[str, ComplianceAnswer] = Field(default_factory=dict)
     """Checklist Item name -> answer; an item may be absent."""
@@ -81,6 +87,8 @@ FOLLOW_UP_RESOLUTIONS = frozenset({ResolutionStatus.OPEN, ResolutionStatus.DISPU
 
 
 class AuthorPosition(StrEnum):
+    """Represent the Author's concurrence with or dispute of a finding."""
+
     CONCUR = "concur"
     DISPUTE = "dispute"
 
@@ -108,4 +116,5 @@ class ReviewComment(BaseModel):
 
     @property
     def number(self) -> int:
+        """Return the numeric component of the finding ID for ordering."""
         return int(self.finding_id.removeprefix("F-"))

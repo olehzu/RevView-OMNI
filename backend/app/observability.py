@@ -49,14 +49,17 @@ class Metrics:
     """Request counts since the Application started, by HTTP status code."""
 
     def __init__(self) -> None:
+        """Start process-local request and response counters at zero."""
         self.requests_total = 0
         self.responses_by_status: Counter[int] = Counter()
 
     def record(self, status_code: int) -> None:
+        """Increment the total and the counter for this HTTP status."""
         self.requests_total += 1
         self.responses_by_status[status_code] += 1
 
     def snapshot(self) -> dict[str, Any]:
+        """Return JSON-ready request totals grouped by HTTP status."""
         return {
             "requests_total": self.requests_total,
             "responses_by_status": {
@@ -76,6 +79,7 @@ def register_observability(app: FastAPI) -> None:
     async def log_request(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
+        """Assign a request ID and record the status and duration of the request."""
         # Generated here, never taken from the client, so a log line cannot be forged.
         request_id = uuid.uuid4().hex
         started = time.perf_counter()

@@ -16,13 +16,20 @@ DEFAULT_PREFIX = "SYNCO-PRD100"  # the stand-in prefix, until the client's is se
 
 @dataclass(frozen=True)
 class ExportSettings:
+    """Configure the two optional template paths and Review Record filename prefix."""
+
     checklist_template: str | None = None
     record_template: str | None = None
     prefix: str = DEFAULT_PREFIX
 
     @classmethod
     def from_environment(cls) -> "ExportSettings":
+        """Read template paths and resolve the default filename prefix."""
+
         def setting(name: str) -> str | None:
+            """Normalize absent, blank, and whitespace-only environment settings to
+            None.
+            """
             return (os.environ.get(name) or "").strip() or None
 
         return cls(

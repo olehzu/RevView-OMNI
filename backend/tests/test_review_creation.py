@@ -29,6 +29,7 @@ REVIEW_ID = "rev-00000000000000000000000000000001"
 def world(
     monkeypatch: pytest.MonkeyPatch,
 ) -> Iterator[tuple[TestClient, ReviewPackageRepository, FakeJiraAdapter]]:
+    """Wire a clean repository and synthetic integrations into the creation API."""
     repository = ReviewPackageRepository()
     jira = FakeJiraAdapter(tickets=fixtures.jira_tickets())
     app.dependency_overrides[get_repository] = lambda: repository
@@ -47,6 +48,7 @@ def world(
 
 
 def _create(client: TestClient, ticket_key: str = "TKT-1001"):
+    """Submit a Review Package creation request for the chosen Jira Ticket."""
     return client.post(
         CREATE,
         json={"project_ticket": ticket_key, "platforms": ["shared", "alpha"]},
@@ -54,6 +56,7 @@ def _create(client: TestClient, ticket_key: str = "TKT-1001"):
 
 
 def test_create_then_assemble_tkt_1001_and_preserve_creation_data(world):
+    """Verify that assembly preserves the context captured during review creation."""
     client, repository, _ = world
 
     created = _create(client)
@@ -100,6 +103,7 @@ def test_create_then_assemble_tkt_1001_and_preserve_creation_data(world):
 
 
 def test_create_rejects_ticket_without_description_and_saves_nothing(world):
+    """Reject a Jira Ticket without a description and leave the repository untouched."""
     client, repository, jira = world
     ticket = next(ticket for ticket in jira.tickets if ticket.key == "TKT-1001")
     jira.tickets = [
@@ -117,6 +121,7 @@ def test_create_rejects_ticket_without_description_and_saves_nothing(world):
 
 @pytest.mark.parametrize("platforms", [[], ["unknown"]])
 def test_create_rejects_invalid_platform_selection(world, platforms):
+    """Reject an empty or unsupported Platform selection."""
     client, repository, _ = world
 
     response = client.post(
@@ -130,6 +135,7 @@ def test_create_rejects_invalid_platform_selection(world, platforms):
 
 
 def test_create_rejects_unknown_ticket(world):
+    """Return a stable error for an unknown Jira Ticket."""
     client, repository, _ = world
 
     response = _create(client, "TKT-9999")
@@ -141,6 +147,7 @@ def test_create_rejects_unknown_ticket(world):
 
 
 def test_duplicate_review_id_does_not_overwrite_package_or_add_audit_event(world):
+    """Verify that duplicate review ID does not overwrite package or add audit event."""
     client, repository, _ = world
     first = _create(client)
     original = repository.get(REVIEW_ID)
@@ -155,6 +162,7 @@ def test_duplicate_review_id_does_not_overwrite_package_or_add_audit_event(world
 
 
 def test_create_audit_timestamp_is_utc():
+    """Store the review creation audit timestamp in UTC."""
     from app.rev.creation import ReviewCreationService
 
     repository = ReviewPackageRepository()
@@ -168,6 +176,7 @@ def test_create_audit_timestamp_is_utc():
 
 
 def test_created_package_records_its_creation_time_in_utc_from_the_clock():
+    """Verify that created package records its creation time in UTC from the clock."""
     from app.rev.creation import ReviewCreationService
 
     repository = ReviewPackageRepository()
@@ -186,4 +195,5 @@ def test_created_package_records_its_creation_time_in_utc_from_the_clock():
 
 
 def test_a_seeded_package_has_no_creation_time():
+    """Verify that a seeded package has no creation time."""
     assert fixtures.review_package().created_at is None

@@ -60,6 +60,7 @@ AUTHOR = "Synthetic Author"
 
 @pytest.fixture(scope="session")
 def template_source(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Create the synthetic template fixture used by this module."""
     out = tmp_path_factory.mktemp("templates")
     subprocess.run(
         [sys.executable, str(CREATE_TEMPLATES), "--out", str(out)],
@@ -78,6 +79,10 @@ def items(template_source: Path) -> list[str]:
 
 @dataclass
 class World:
+    """Bundle assessment routes, fixture data, and helpers for testing Reviewer
+    progress.
+    """
+
     client: TestClient
     repository: ReviewPackageRepository
     checklist: Path
@@ -85,9 +90,11 @@ class World:
     caller: list[str]
 
     def as_caller(self, identity: str) -> None:
+        """Set the synthetic actor for subsequent assessment requests."""
         self.caller[0] = identity
 
     def store(self, **changes: Any) -> ReviewPackage:
+        """Seed the repository with a package suited to the assessment scenario."""
         package = self.repository.get(REVIEW_ID)
         assert package is not None
         package = package.model_copy(update=changes)
@@ -95,12 +102,15 @@ class World:
         return package
 
     def sections(self) -> Any:
+        """Fetch the Review Package's section list and follow-up summary."""
         return self.client.get(SECTIONS)
 
     def section(self, platform: str = "alpha") -> Any:
+        """Fetch the selected Platform's Review Section."""
         return self.client.get(f"{SECTIONS}/{platform}")
 
     def save(self, platform: str = "alpha", **body: Any) -> Any:
+        """Submit a Section Assessment through the API."""
         body.setdefault("version", 0)
         return self.client.put(f"{SECTIONS}/{platform}/assessment", json=body)
 
@@ -115,11 +125,13 @@ class World:
         return rows
 
     def events(self) -> list[Any]:
+        """Return the audit events recorded by assessment operations."""
         return [e for e in self.repository.audit_events() if e.review_id == REVIEW_ID]
 
 
 @pytest.fixture
 def world(template_source: Path, items: list[str], tmp_path: Path) -> Iterator[World]:
+    """Wire an isolated assessment repository and checklist template into the API."""
     shutil.copy(template_source, tmp_path)
     checklist = tmp_path / CHECKLIST
     repository = ReviewPackageRepository()
@@ -138,11 +150,13 @@ def world(template_source: Path, items: list[str], tmp_path: Path) -> Iterator[W
 
 
 def _data(response: Any, status: int = 200) -> Any:
+    """Assert the expected success status and unwrap the response data."""
     assert response.status_code == status, response.json()
     return response.json()["data"]
 
 
 def _error(response: Any, status: int, code: str) -> dict[str, Any]:
+    """Assert the expected HTTP status and stable API error code."""
     assert response.status_code == status, response.json()
     error = response.json()["error"]
     assert error["code"] == code
@@ -154,6 +168,7 @@ def _error(response: Any, status: int, code: str) -> dict[str, Any]:
 
 
 def test_main_flow_lists_shows_saves_and_moves_on(world: World):
+    """Exercise section selection, evidence review, assessment save, and navigation."""
     # Step 1: one unassessed section per checklist tab, shared before alpha.
     listed = _data(world.sections())
     assert [s["platform"] for s in listed["sections"]] == ["shared", "alpha"]
@@ -208,6 +223,7 @@ def test_main_flow_lists_shows_saves_and_moves_on(world: World):
 
 
 def test_the_reviewers_saved_assessment_reads_back_with_its_version(world: World):
+    """Verify that the Reviewer's saved assessment reads back with its version."""
     _data(world.save(files=world.grid(ALPHA_FILES), result="pass"))
     view = _data(world.section("alpha"))
     assert view["version"] == 1
@@ -220,6 +236,7 @@ def test_the_reviewers_saved_assessment_reads_back_with_its_version(world: World
 
 
 def test_the_section_list_has_only_the_packages_checklist_tabs(world: World):
+    """Verify that the section list has only the package's checklist tabs."""
     platforms = [s["platform"] for s in _data(world.sections())["sections"]]
     assert platforms == ["shared", "alpha"]  # beta is in the template, not the package
     _error(world.section("beta"), 404, "REVIEW_SECTION_NOT_FOUND")
@@ -228,6 +245,7 @@ def test_the_section_list_has_only_the_packages_checklist_tabs(world: World):
 def test_a_new_template_item_reopens_a_pass_and_a_removed_one_is_ignored(
     world: World,
 ):
+    """Verify that a new template item reopens a pass and a removed one is ignored."""
     _data(world.save(files=world.grid(ALPHA_FILES), result="pass"))
 
     book = load_workbook(world.checklist)
@@ -253,6 +271,7 @@ def test_a_new_template_item_reopens_a_pass_and_a_removed_one_is_ignored(
 
 
 def test_with_no_template_configured_the_section_is_unavailable(world: World):
+    """Verify that with no template configured the section is unavailable."""
     app.dependency_overrides[get_export_settings] = lambda: ExportSettings()
     error = _error(world.section("alpha"), 503, "REVIEW_TEMPLATE_UNAVAILABLE")
     assert "not configured" in error["message"]
@@ -279,6 +298,7 @@ def test_with_no_template_configured_the_section_is_unavailable(world: World):
 def test_each_cause_gives_its_alert_and_a_save_still_succeeds(
     world: World, changes: dict[str, Any], kind: str
 ):
+    """Verify that each cause gives its alert and a save still succeeds."""
     world.store(**changes)
     alerts = _data(world.section("alpha"))["alerts"]
     assert [a["kind"] for a in alerts] == [kind]
@@ -287,6 +307,7 @@ def test_each_cause_gives_its_alert_and_a_save_still_succeeds(
 
 
 def test_a_missing_revision_in_another_tab_gives_no_alert_here(world: World):
+    """Verify that a missing revision in another tab gives no alert here."""
     world.store(missing=[MissingMaterial(path=SHARED_FILE, missing="revision")])
     assert _data(world.section("alpha"))["alerts"] == []
     assert [a["kind"] for a in _data(world.section("shared"))["alerts"]] == [
@@ -295,6 +316,7 @@ def test_a_missing_revision_in_another_tab_gives_no_alert_here(world: World):
 
 
 def test_a_tab_with_no_files_alerts_and_saves_pass(world: World):
+    """Verify that a tab with no files alerts and saves pass."""
     world.store(
         review_checklist=ReviewChecklist(
             tabs=[ReviewChecklistTab(platform=Platform.ALPHA, changed_files=[])]
@@ -312,11 +334,13 @@ def test_a_tab_with_no_files_alerts_and_saves_pass(world: World):
 def test_fail_or_needs_follow_up_makes_the_review_need_follow_up(
     world: World, result: str
 ):
+    """Flag the review for follow-up on a fail or needs follow-up result."""
     _data(world.save(files=world.grid(ALPHA_FILES, "N"), result=result))
     assert _data(world.sections())["needs_follow_up"] is True
 
 
 def test_pass_alone_leaves_follow_up_false(world: World):
+    """Keep the review follow-up flag clear when the only section result is pass."""
     _data(world.save(files=world.grid(ALPHA_FILES), result="pass"))
     _data(
         world.save(
@@ -333,6 +357,7 @@ def test_pass_alone_leaves_follow_up_false(world: World):
 def test_a_final_result_over_gaps_saves_the_grid_with_no_result(
     world: World, result: str
 ):
+    """Verify that a final result over gaps saves the grid with no result."""
     files = world.grid(ALPHA_FILES, skip=2)
     saved = _data(world.save(files=files, result=result))
 
@@ -353,12 +378,14 @@ def test_a_final_result_over_gaps_saves_the_grid_with_no_result(
 
 
 def test_no_result_saves_as_in_progress(world: World):
+    """Verify that no result saves as in progress."""
     saved = _data(world.save(files=world.grid(ALPHA_FILES[:1]), result=None))
     assert saved["result_applied"] is True
     assert saved["progress"]["state"] == "in progress"
 
 
 def test_deferred_needs_a_reason_and_then_saves_unresolved(world: World):
+    """Require a reason for deferral and keep the section unresolved."""
     error = _error(
         world.save(
             files=world.grid(ALPHA_FILES, skip=3), result="deferred", reason="  "
@@ -395,6 +422,7 @@ def test_in_progress_and_deferred_are_unresolved_states(world: World):
 
 
 def test_a_complete_grid_with_an_n_may_pass(world: World):
+    """Verify that a complete grid with an N may pass."""
     files = world.grid(ALPHA_FILES)
     files[1]["answers"][world.items[3]] = "N"
     files[1]["comment"] = "Acceptable: generated header."
@@ -417,6 +445,7 @@ def test_a_complete_grid_with_an_n_may_pass(world: World):
 def test_saving_needs_a_notified_package_and_reads_still_work(
     world: World, status: ReviewPackageStatus
 ):
+    """Verify that saving needs a Notified package and reads still work."""
     world.store(status=status)
     error = _error(
         world.save(files=world.grid(ALPHA_FILES), result="pass"),
@@ -454,6 +483,7 @@ def test_saving_needs_a_notified_package_and_reads_still_work(
 def test_an_invalid_grid_is_refused_and_nothing_is_saved(
     world: World, files: list[Any], result: str | None, words: str
 ):
+    """Verify that an invalid grid is refused and nothing is saved."""
     error = _error(world.save(files=files, result=result), 422, "ASSESSMENT_INVALID")
     assert words in error["message"]
     assert world.repository.assessments(REVIEW_ID) == []
@@ -463,6 +493,9 @@ def test_an_invalid_grid_is_refused_and_nothing_is_saved(
 def test_item_names_match_ignoring_case_and_are_stored_as_the_template_spells_them(
     world: World,
 ):
+    """Verify that item names match ignoring case and are stored as the template spells
+    them.
+    """
     files = [{"path": ALPHA_FILES[0], "answers": {" traces TO ticket ": "N/A"}}]
     saved = _data(world.save(files=files))
     assert saved["assessment"]["files"][0]["answers"] == {"Traces to ticket": "N/A"}
@@ -472,6 +505,7 @@ def test_item_names_match_ignoring_case_and_are_stored_as_the_template_spells_th
 
 
 def test_a_stale_version_is_refused_and_changes_nothing(world: World):
+    """Verify that a stale version is refused and changes nothing."""
     _data(world.save(files=world.grid(ALPHA_FILES), result="pass"))
     _data(world.save(files=world.grid(ALPHA_FILES), result="fail", version=1))
 
@@ -487,6 +521,7 @@ def test_a_stale_version_is_refused_and_changes_nothing(world: World):
 
 
 def test_two_reviewers_each_keep_their_own_assessment(world: World):
+    """Verify that two Reviewers each keep their own assessment."""
     _data(world.save(files=world.grid(ALPHA_FILES), result="pass"))
     world.as_caller(SECOND_REVIEWER)
     _data(world.save(files=world.grid(ALPHA_FILES, "N"), result="fail"))
@@ -520,6 +555,7 @@ def test_two_reviewers_each_keep_their_own_assessment(world: World):
 
 
 def test_an_unknown_package_is_not_found_on_every_route(world: World):
+    """Verify that an unknown package returns HTTP 404 on every route."""
     base = "/api/v1/review-packages/rev-none/review-sections"
     for response in (
         world.client.get(base),
@@ -532,11 +568,13 @@ def test_an_unknown_package_is_not_found_on_every_route(world: World):
 def test_an_unknown_platform_is_section_not_found_not_a_framework_error(
     world: World,
 ):
+    """Return the domain section lookup error for an unrecognized Platform."""
     _error(world.section("gamma"), 404, "REVIEW_SECTION_NOT_FOUND")
     _error(world.save("gamma"), 404, "REVIEW_SECTION_NOT_FOUND")
 
 
 def test_a_package_with_no_checklist_has_no_sections(world: World):
+    """Verify that a package with no checklist has no sections."""
     world.store(review_checklist=None)
     assert _data(world.sections())["sections"] == []
     _error(world.section("alpha"), 404, "REVIEW_SECTION_NOT_FOUND")
@@ -548,6 +586,7 @@ def test_a_package_with_no_checklist_has_no_sections(world: World):
 def test_every_save_inserts_one_event_without_any_entered_text(
     world: World, caplog: pytest.LogCaptureFixture
 ):
+    """Verify that every save inserts one event without any entered text."""
     files = world.grid(ALPHA_FILES, skip=1)
     files[0]["comment"] = "SECRET-COMMENT"
     with caplog.at_level(logging.INFO):
@@ -576,6 +615,7 @@ def test_every_save_inserts_one_event_without_any_entered_text(
 def test_the_application_seeds_a_notified_package_that_can_be_assessed(
     world: World,
 ):
+    """Verify that the application seeds a Notified package that can be assessed."""
     seeded = get_repository().get(REVIEW_ID)  # the store the running Application uses
     assert seeded is not None
     assert seeded.status == ReviewPackageStatus.NOTIFIED
@@ -595,6 +635,9 @@ def test_a_package_leaving_notified_during_a_save_stores_nothing(
     save = world.repository.save_assessment
 
     def status_changes_first(*args: Any, **kwargs: Any) -> Any:
+        """Change the package status before the repository attempts the assessment
+        write.
+        """
         world.store(status=ReviewPackageStatus.MATERIALS_ASSEMBLED)
         return save(*args, **kwargs)
 

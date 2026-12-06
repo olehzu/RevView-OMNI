@@ -17,17 +17,22 @@ from app.errors import AppError
 
 @dataclass(frozen=True)
 class Identity:
+    """Carry the verified user identifier across the Application boundary."""
+
     user_id: str
 
 
 @dataclass(frozen=True)
 class AuthSettings:
+    """Configure the Supabase project origin, public key, and permitted demo user."""
+
     url: str
     publishable_key: str
     demo_user_id: str
 
     @classmethod
     def from_environment(cls) -> "AuthSettings":
+        """Validate the required provider configuration for shared-account sign-in."""
         names = ("SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY", "REVVIEW_DEMO_USER_ID")
         values = [os.environ.get(name, "").strip() for name in names]
         if not all(values):
@@ -54,15 +59,19 @@ class AuthSettings:
 
 
 class NoRedirect(HTTPRedirectHandler):
+    """Keep credentials and bearer tokens on the configured provider origin."""
+
     def redirect_request(
         self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str
     ) -> None:
-        # Never forward a password or bearer token to a redirect destination.
-        return None
+        """Decline redirects so passwords and tokens stay on the provider origin."""
 
 
 class SupabaseIdentity:
+    """Verify the demo account through the Supabase authentication API."""
+
     def __init__(self, settings: AuthSettings) -> None:
+        """Use the validated settings for provider requests."""
         self.settings = settings
 
     def call(
@@ -72,6 +81,9 @@ class SupabaseIdentity:
         body: dict[str, str] | None = None,
         token: str | None = None,
     ) -> dict[str, Any]:
+        """Send an authentication request and translate provider failures to safe API
+        errors.
+        """
         headers = {
             "apikey": self.settings.publishable_key,
             "Accept": "application/json",
@@ -113,6 +125,7 @@ class SupabaseIdentity:
             ) from None
 
     def authorize(self, token: str) -> Identity:
+        """Verify a token with Supabase and require the configured demo account."""
         # Provider verifies the token; decoding a JWT alone never grants access.
         user = self.call("GET", "/user", token=token)
         user_id = user.get("id")
@@ -131,10 +144,12 @@ class SupabaseIdentity:
 
 @lru_cache
 def get_identity_provider() -> SupabaseIdentity:
+    """Return the cached identity provider initialized from validated settings."""
     return SupabaseIdentity(AuthSettings.from_environment())
 
 
 def bearer_token(request: WebRequest) -> str:
+    """Extract the request's bearer token or require sign-in."""
     parts = request.headers.get("authorization", "").split()
     if len(parts) != 2 or parts[0].lower() != "bearer":
         raise AppError(401, "AUTH_REQUIRED", "Sign in to continue.")
@@ -145,6 +160,7 @@ def require_demo_user(
     request: WebRequest,
     provider: Annotated[SupabaseIdentity, Depends(get_identity_provider)],
 ) -> Identity:
+    """Resolve the verified principal for a route that needs its identity."""
     return provider.authorize(bearer_token(request))
 
 
@@ -152,6 +168,7 @@ def require_authentication(
     request: WebRequest,
     provider: Annotated[SupabaseIdentity, Depends(get_identity_provider)],
 ) -> None:
+    """Require the shared account outside the health and sign-in endpoints."""
     public = {"/api/v1/health", "/api/v1/auth/sign-in"}
     if request.url.path not in public:
         provider.authorize(bearer_token(request))

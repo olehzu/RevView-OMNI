@@ -25,6 +25,8 @@ PACKAGE = f"/api/v1/review-packages/{fixtures.REVIEW_ID}"
 
 @dataclass
 class World:
+    """Bundle the assembly API, seeded package, and configurable fake adapters."""
+
     client: TestClient
     svn: FakeSvnAdapter
     jenkins: FakeJenkinsAdapter
@@ -36,6 +38,7 @@ class World:
         svn_fails_on: Sequence[str] = (),
         jenkins_fails_on: Sequence[str] = (),
     ) -> None:
+        """Install the selected synthetic integration evidence for the next request."""
         if branches is not None:
             self.svn.branches = branches
         if builds is not None:
@@ -44,9 +47,11 @@ class World:
         self.jenkins.fail_on = jenkins_fails_on
 
     def assemble(self) -> Any:
+        """Request material assembly through the API."""
         return self.client.post(ASSEMBLY)
 
     def package(self) -> dict[str, Any]:
+        """Read the stored Review Package through the API."""
         response = self.client.get(PACKAGE)
         assert response.status_code == 200
         data: dict[str, Any] = response.json()["data"]
@@ -55,6 +60,7 @@ class World:
 
 @pytest.fixture
 def world() -> Iterator[World]:
+    """Wire the seeded repository and synthetic adapters into the assembly API."""
     repository = ReviewPackageRepository()
     repository.save(fixtures.review_package())
     svn = FakeSvnAdapter(branches=fixtures.svn_branches())
@@ -69,6 +75,7 @@ def world() -> Iterator[World]:
 
 
 def _diff_files(data: dict[str, Any], platform: str | None = None) -> list[str]:
+    """Collect Diff paths, optionally limited to one Platform."""
     return [
         f["path"]
         for d in data["diffs"]
@@ -81,6 +88,7 @@ def _diff_files(data: dict[str, Any], platform: str | None = None) -> list[str]:
 
 
 def test_main_flow_assembles_the_fixture_package(world: World):
+    """Assemble evidence for the seeded Review Package through the API."""
     response = world.assemble()
 
     assert response.status_code == 200
@@ -147,6 +155,7 @@ def test_main_flow_assembles_the_fixture_package(world: World):
 
 
 def test_newest_build_is_preselected_whatever_its_result(world: World):
+    """Verify that the newest build is preselected whatever its result."""
     builds = fixtures.jenkins_builds()
     newest = max(
         (b for b in builds if b.build_number in (55, 57)), key=lambda b: b.built_at
@@ -165,6 +174,7 @@ def test_newest_build_is_preselected_whatever_its_result(world: World):
 
 
 def test_package_before_assembly_has_no_evidence_fetched(world: World):
+    """Verify that an unassembled package has no fetched evidence."""
     data = world.package()
 
     assert data["status"] == "In preparation"
@@ -177,6 +187,7 @@ def test_package_before_assembly_has_no_evidence_fetched(world: World):
 
 
 def _branch_with_missing_revision() -> dict[str, Sequence[SvnChangedFile]]:
+    """Build synthetic SVN evidence containing a Changed File without a Revision."""
     files = list(fixtures.svn_branches()["SYN-1-timer-fix"])
     files[1] = fixtures.changed_file(files[1].path, revision=None)
     return {"SYN-1-timer-fix": files}
@@ -185,6 +196,7 @@ def _branch_with_missing_revision() -> dict[str, Sequence[SvnChangedFile]]:
 def test_2a1_missing_revision_is_flagged_and_package_stays_in_preparation(
     world: World,
 ):
+    """Verify that a missing Revision keeps the package in preparation."""
     world.use(branches=_branch_with_missing_revision())
     path = "code/alpha/branches/SYN-1-timer-fix/src/scheduler.c"
 
@@ -204,6 +216,7 @@ def test_2a1_missing_revision_is_flagged_and_package_stays_in_preparation(
 
 
 def test_2a1_wins_over_4a1_when_both_apply(world: World):
+    """Keep the package in preparation when both a Revision and a build are missing."""
     world.use(branches=_branch_with_missing_revision(), builds=[])
 
     data = world.assemble().json()["data"]
@@ -216,6 +229,7 @@ def test_2a1_wins_over_4a1_when_both_apply(world: World):
 
 
 def test_4a1_no_matching_build_is_pending_build_validation(world: World):
+    """Verify that no matching build leaves the package pending build validation."""
     world.use(
         builds=[b for b in fixtures.jenkins_builds() if b.branch_parameter == "trunk"]
     )
@@ -236,6 +250,7 @@ def test_4a1_no_matching_build_is_pending_build_validation(world: World):
 
 @pytest.mark.parametrize("method", ["find_branches", "changed_files"])
 def test_svn_unavailable_is_503_and_recorded_unavailable(world: World, method: str):
+    """Return HTTP 503 and persist SVN evidence as unavailable."""
     world.use(svn_fails_on=[method])
 
     response = world.assemble()
@@ -252,6 +267,7 @@ def test_svn_unavailable_is_503_and_recorded_unavailable(world: World, method: s
 
 
 def test_jenkins_unavailable_is_503_and_recorded_unavailable(world: World):
+    """Return HTTP 503 and persist Jenkins evidence as unavailable."""
     world.use(jenkins_fails_on=["find_builds"])
 
     response = world.assemble()
@@ -269,6 +285,7 @@ def test_jenkins_unavailable_is_503_and_recorded_unavailable(world: World):
 
 
 def test_rerun_after_an_outage_overwrites_the_unavailable_evidence(world: World):
+    """Verify that a retry after an outage overwrites the unavailable evidence."""
     world.use(jenkins_fails_on=["find_builds"])
     assert world.assemble().status_code == 503
 
@@ -283,6 +300,7 @@ def test_rerun_after_an_outage_overwrites_the_unavailable_evidence(world: World)
 def _assert_no_materials_and_svn_available(
     data: dict[str, Any], review_record: dict[str, str] | None = None
 ) -> None:
+    """Assert SVN answered and stale materials were cleared after assembly failed."""
     assert data["status"] == "In preparation"
     assert data["svn_branch"] is None
     assert data["svn_evidence"] == "available"
@@ -296,6 +314,7 @@ def _assert_no_materials_and_svn_available(
 
 
 def test_rerun_after_an_outage_that_hits_409_keeps_no_stale_evidence(world: World):
+    """Verify that a retry after an outage that hits 409 keeps no stale evidence."""
     world.use(svn_fails_on=["changed_files"])
     assert world.assemble().status_code == 503
     assert world.package()["svn_evidence"] == "unavailable"
@@ -309,6 +328,7 @@ def test_rerun_after_an_outage_that_hits_409_keeps_no_stale_evidence(world: Worl
 
 
 def test_rerun_after_2a1_that_hits_409_keeps_no_stale_materials(world: World):
+    """Clear earlier materials when a retry after a missing Revision fails."""
     world.use(branches=_branch_with_missing_revision())
     first_assembly = world.assemble().json()["data"]
     assert first_assembly["diffs"] != []
@@ -326,6 +346,7 @@ def test_rerun_after_2a1_that_hits_409_keeps_no_stale_materials(world: World):
 
 
 def test_assembly_incomplete_answers_in_the_envelope(world: World):
+    """Return incomplete assembly using the standard API error envelope."""
     world.use(branches={"OTHER-2-docs": []})
 
     response = world.assemble()
@@ -342,6 +363,7 @@ def test_assembly_incomplete_answers_in_the_envelope(world: World):
 
 
 def test_pre1_second_assembly_of_an_assembled_package_is_refused(world: World):
+    """Verify that second assembly of an assembled package is refused."""
     assert world.assemble().status_code == 200
 
     response = world.assemble()
@@ -352,6 +374,7 @@ def test_pre1_second_assembly_of_an_assembled_package_is_refused(world: World):
 
 
 def test_pre1_package_pending_build_validation_is_refused(world: World):
+    """Verify that package pending build validation is refused."""
     world.use(builds=[])
     assert world.assemble().json()["data"]["status"] == "Pending build validation"
 
@@ -369,6 +392,7 @@ def test_pre1_package_pending_build_validation_is_refused(world: World):
     ],
 )
 def test_unknown_package_is_not_found(world: World, method: str, path: str):
+    """Verify that an unknown package returns HTTP 404."""
     response = world.client.request(method.upper(), path)
 
     assert response.status_code == 404
@@ -382,6 +406,7 @@ def test_unknown_package_is_not_found(world: World, method: str, path: str):
 def test_assembly_logs_one_line_without_diff_content(
     world: World, caplog: pytest.LogCaptureFixture
 ):
+    """Verify that assembly logs one line without diff content."""
     with caplog.at_level(logging.INFO, logger="app.rev.assembly"):
         world.assemble()
 
@@ -393,6 +418,7 @@ def test_assembly_logs_one_line_without_diff_content(
 
 
 def test_the_application_serves_the_seeded_fixture_package():
+    """Verify that the application serves the seeded fixture package."""
     response = TestClient(app).get(PACKAGE)
 
     assert response.status_code == 200

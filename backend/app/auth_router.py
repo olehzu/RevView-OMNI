@@ -1,4 +1,4 @@
-"""Public credential endpoints; passwords are forwarded, never stored or logged."""
+"""Exchange demo credentials at sign-in and end the session at sign-out."""
 
 from typing import Annotated, Any
 
@@ -13,6 +13,8 @@ Provider = Annotated[SupabaseIdentity, Depends(get_identity_provider)]
 
 
 class Credentials(BaseModel):
+    """Accept the required email and password for demo sign-in."""
+
     model_config = ConfigDict(extra="forbid")
     email: str = Field(min_length=1)
     password: str = Field(min_length=1)
@@ -22,6 +24,7 @@ class Credentials(BaseModel):
 def sign_in(
     body: Credentials, provider: Provider, response: Response
 ) -> dict[str, Any]:
+    """Exchange credentials for an access token and verify the shared demo identity."""
     result = provider.call(
         "POST",
         "/token?grant_type=password",
@@ -40,6 +43,7 @@ def sign_in(
 def sign_out(
     request: Request, provider: Provider, response: Response
 ) -> dict[str, Any]:
+    """Ask the provider to end the session identified by the request's bearer token."""
     provider.call("POST", "/logout", token=bearer_token(request))
     response.headers["Cache-Control"] = "no-store"
     return {"data": {"signed_out": True}}

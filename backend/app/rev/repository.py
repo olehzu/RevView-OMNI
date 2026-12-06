@@ -15,6 +15,8 @@ _CommentKey = tuple[str, str]
 
 
 class AssessmentSave(StrEnum):
+    """Represent the outcome of a version-checked Section Assessment write."""
+
     SAVED = "saved"
     NOT_OPEN = "not open"
     """The package is gone or no longer in the status assessment needs (PRE-2)."""
@@ -22,6 +24,8 @@ class AssessmentSave(StrEnum):
 
 
 class CommentSave(StrEnum):
+    """Represent the outcome of a version-checked finding update."""
+
     SAVED = "saved"
     NOT_OPEN = "not open"
     """The package is gone or no longer in the status findings need (PRE-1)."""
@@ -30,6 +34,8 @@ class CommentSave(StrEnum):
 
 
 class CommentCreate(StrEnum):
+    """Represent the outcome of an attempt to record a new finding."""
+
     SAVED = "saved"
     NOT_OPEN = "not open"
     """The package is gone or no longer in the status findings need (PRE-1)."""
@@ -39,6 +45,8 @@ class CommentCreate(StrEnum):
 
 @dataclass(frozen=True)
 class CommentCreated:
+    """Carry the creation outcome with the inserted finding or matching finding IDs."""
+
     outcome: CommentCreate
     comment: ReviewComment | None = None
     """The numbered finding, when ``outcome`` is SAVED."""
@@ -50,6 +58,7 @@ class ReviewPackageRepository:
     """Holds copies and inserts each change with its audit event atomically."""
 
     def __init__(self) -> None:
+        """Initialize isolated in-memory state and a lock for atomic operations."""
         self._packages: dict[str, ReviewPackage] = {}
         self._assessments: dict[_AssessmentKey, SectionAssessment] = {}
         self._comments: dict[_CommentKey, ReviewComment] = {}
@@ -57,15 +66,18 @@ class ReviewPackageRepository:
         self._lock = Lock()
 
     def get(self, review_id: str) -> ReviewPackage | None:
+        """Return an isolated package snapshot, or None when the package is absent."""
         with self._lock:
             package = self._packages.get(review_id)
             return package.model_copy(deep=True) if package else None
 
     def save(self, package: ReviewPackage) -> None:
+        """Replace the package snapshot with a deep copy."""
         with self._lock:
             self._packages[package.review_id] = package.model_copy(deep=True)
 
     def create(self, package: ReviewPackage, event: AuditEvent) -> bool:
+        """Insert the package with its audit event, returning False on an ID collision."""
         with self._lock:
             if package.review_id in self._packages:
                 return False
@@ -179,5 +191,6 @@ class ReviewPackageRepository:
             return CommentSave.SAVED
 
     def audit_events(self) -> list[AuditEvent]:
+        """Return copies of the stored audit events in insertion order."""
         with self._lock:
             return [event.model_copy(deep=True) for event in self._audit_events]

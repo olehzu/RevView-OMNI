@@ -23,12 +23,14 @@ from app.rev.repository import ReviewPackageRepository
 def test_classify_maps_every_platform_and_category_from_the_path(
     platform: Platform, category: Category
 ):
+    """Verify that classify maps every platform and category from the path."""
     path = f"{category}/{platform}/branches/SYN-1-timer-fix/src/file.c"
 
     assert classify(path) == (platform, category)
 
 
 def test_classify_tools_shared_example_from_the_design():
+    """Classify the design example as the Shared Platform and Tools Category."""
     path = "tools/shared/branches/SYN-1-timer-fix/src/timer.py"
 
     assert classify(path) == (Platform.SHARED, Category.TOOLS)
@@ -47,6 +49,7 @@ def test_classify_tools_shared_example_from_the_design():
     ],
 )
 def test_classify_refuses_a_path_outside_the_pattern(path: str):
+    """Verify that classify refuses a path outside the pattern."""
     with pytest.raises(UnclassifiablePath):
         classify(path)
 
@@ -54,6 +57,7 @@ def test_classify_refuses_a_path_outside_the_pattern(path: str):
 def _service(
     branches: dict[str, Sequence[SvnChangedFile]],
 ) -> tuple[AssemblyService, ReviewPackageRepository, FakeJenkinsAdapter]:
+    """Build an assembly service with seeded package state and synthetic evidence."""
     repository = ReviewPackageRepository()
     repository.save(fixtures.review_package())
     jenkins = FakeJenkinsAdapter(builds=fixtures.jenkins_builds())
@@ -64,6 +68,7 @@ def _service(
 def _assert_refused_with_no_materials_stored(
     service: AssemblyService, repository: ReviewPackageRepository, gap: str
 ) -> None:
+    """Assert assembly failed without retaining stale review materials."""
     with pytest.raises(AssemblyIncomplete) as raised:
         service.assemble(fixtures.REVIEW_ID)
 
@@ -78,6 +83,7 @@ def _assert_refused_with_no_materials_stored(
 
 
 def test_no_matching_svn_branch_is_assembly_incomplete():
+    """Report incomplete assembly when no SVN Branch matches the Jira Ticket."""
     service, repository, jenkins = _service({"OTHER-2-docs": [], "SYN-10-x": []})
 
     _assert_refused_with_no_materials_stored(service, repository, "No SVN Branch")
@@ -85,18 +91,21 @@ def test_no_matching_svn_branch_is_assembly_incomplete():
 
 
 def test_several_matching_svn_branches_is_assembly_incomplete_naming_them():
+    """Report incomplete assembly and list the ambiguous matching branches."""
     service, repository, _ = _service({"SYN-1-a": [], "SYN-1-b": []})
 
     _assert_refused_with_no_materials_stored(service, repository, "SYN-1-a, SYN-1-b")
 
 
 def test_a_branch_with_no_changed_files_is_assembly_incomplete():
+    """Verify that a branch with no changed files is assembly incomplete."""
     service, repository, _ = _service({"SYN-1-timer-fix": []})
 
     _assert_refused_with_no_materials_stored(service, repository, "no Changed Files")
 
 
 def test_an_unclassifiable_path_is_assembly_incomplete_naming_the_path():
+    """Identify the unclassifiable repository path in the assembly error."""
     path = "docs/shared/branches/SYN-1-timer-fix/readme.txt"
     service, repository, _ = _service(
         {
@@ -113,6 +122,7 @@ def test_an_unclassifiable_path_is_assembly_incomplete_naming_the_path():
 
 
 def test_the_fixture_assembles_one_diff_per_platform_and_category_touched():
+    """Verify that the fixture assembles one diff per platform and category touched."""
     service, _, _ = _service(fixtures.svn_branches())
 
     package = service.assemble(fixtures.REVIEW_ID)
@@ -126,6 +136,7 @@ def test_the_fixture_assembles_one_diff_per_platform_and_category_touched():
 
 
 def test_each_changed_file_keeps_its_last_author_or_none_when_svn_has_none():
+    """Verify that each changed file keeps its last author or None when SVN has None."""
     with_author = "code/alpha/branches/SYN-1-timer-fix/src/scheduler.c"
     without_author = "code/alpha/branches/SYN-1-timer-fix/src/scheduler.h"
     service, _, _ = _service(

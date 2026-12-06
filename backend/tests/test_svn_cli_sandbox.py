@@ -28,6 +28,7 @@ CREATE_REPO = Path(__file__).resolve().parents[2] / "sandbox" / "svn" / "create_
 
 @pytest.fixture(scope="module")
 def adapter(tmp_path_factory: pytest.TempPathFactory) -> CliSvnAdapter:
+    """Create an isolated local SVN repository and return its configured adapter."""
     repo = tmp_path_factory.mktemp("svn") / "repo"
     subprocess.run(
         [sys.executable, str(CREATE_REPO), "--path", str(repo)],
@@ -39,6 +40,7 @@ def adapter(tmp_path_factory: pytest.TempPathFactory) -> CliSvnAdapter:
 
 
 def test_finds_the_branch_for_a_ticket_but_not_the_decoy(adapter: CliSvnAdapter):
+    """Find matching SVN Branches and exclude a longer Jira Ticket key."""
     assert adapter.find_branches("TKT-1001") == ["TKT-1001-timer-fix"]
     assert adapter.find_branches("TKT-1004") == [
         "TKT-1004-attempt-1",
@@ -48,6 +50,7 @@ def test_finds_the_branch_for_a_ticket_but_not_the_decoy(adapter: CliSvnAdapter)
 
 
 def test_lists_the_changed_files_with_revisions_and_diffs(adapter: CliSvnAdapter):
+    """Check the sandbox branch files, Revisions, authors, and Diff text."""
     files = adapter.changed_files("TKT-1001-timer-fix")
 
     assert [f.path for f in files] == [
@@ -65,6 +68,7 @@ def test_lists_the_changed_files_with_revisions_and_diffs(adapter: CliSvnAdapter
 
 
 def _svn(*args: str) -> str:
+    """Run a read-only SVN command against the test repository and return stdout."""
     return subprocess.run(
         ["svn", *args, "--non-interactive"],
         check=True,
@@ -110,6 +114,7 @@ def test_a_repeat_commit_replaces_the_files_in_the_next_revision(
 
 
 def test_a_locked_file_is_refused_and_nothing_is_committed(adapter: CliSvnAdapter):
+    """Verify that a locked file is refused and nothing is committed."""
     folder = "reviews/TKT-1004"
     before = adapter.commit_files(folder, {"a.diff": b"one"}, "first")
     _svn("lock", "-m", "held", adapter.repository_link(f"{folder}/a.diff"))
@@ -144,6 +149,7 @@ def test_read_file_returns_the_committed_bytes_at_that_revision(
 
 
 def test_read_file_of_a_missing_path_or_revision_returns_none(adapter: CliSvnAdapter):
+    """Verify that read file of a missing path or revision returns None."""
     folder = "reviews/TKT-1006"
     revision = int(adapter.commit_files(folder, {"a.diff": b"x"}, "m"))
 
@@ -154,6 +160,7 @@ def test_read_file_of_a_missing_path_or_revision_returns_none(adapter: CliSvnAda
 
 
 def test_an_unreachable_repository_is_unavailable():
+    """Verify that an unreachable repository is unavailable."""
     missing = CliSvnAdapter(
         SvnSettings(url="svn://127.0.0.1:1/none", timeout_seconds=5)
     )
@@ -163,6 +170,7 @@ def test_an_unreachable_repository_is_unavailable():
 
 
 def test_the_cli_adapter_needs_a_url(monkeypatch: pytest.MonkeyPatch):
+    """Verify that the CLI adapter needs a URL."""
     monkeypatch.setenv("REVVIEW_SVN_ADAPTER", "cli")
     monkeypatch.delenv("REVVIEW_SVN_URL", raising=False)
 

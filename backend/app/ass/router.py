@@ -1,13 +1,10 @@
-"""Review Section and finding endpoints for UC-ASS-assess-review-section and
-UC-ASS-record-findings (design/ass.md, API contract).
+"""Expose Review Section assessments and findings through the review API.
 
-The router checks the request's shape only; ``AssessmentService`` and
-``FindingService`` validate it. Sign-in is not built yet (``SEC-authenticated-access``),
-so like the other routes this runs on a developer's machine with Synthetic Data, and
-every caller counts as assigned. When it lands, the reads need a participant, the
-assessment save and finding POST need an assigned Reviewer, the finding PATCH needs the
-Reviewer who recorded it, and the Author Response needs the package's Author
-(``SEC-role-based-review-access``). The caller's identity never comes from the body.
+The Application verifies the shared demo account and package access before
+dispatching requests. The router validates request shape and delegates review
+rules to AssessmentService and FindingService. The services use the synthetic
+actor supplied by the identity dependency. Participant role checks are specified
+by SEC-role-based-review-access (design/ass.md).
 """
 
 from collections.abc import Callable
@@ -32,6 +29,7 @@ router = APIRouter(prefix="/api/v1/review-packages")
 
 
 def get_clock() -> Callable[[], datetime]:
+    """Supply the UTC clock used to timestamp assessment and finding writes."""
     return utc_now
 
 
@@ -51,12 +49,16 @@ Caller = Annotated[str, Depends(caller_identity)]
 
 
 class FileAssessmentRequest(BaseModel):
+    """Accept Checklist Item answers and an optional comment for a Changed File."""
+
     path: str
     answers: dict[str, str] = Field(default_factory=dict)
     comment: str | None = None
 
 
 class SaveAssessmentRequest(BaseModel):
+    """Accept the full Section Assessment and its expected stored version."""
+
     files: list[FileAssessmentRequest] = Field(default_factory=list)
     result: str | None = None
     reason: str | None = None
@@ -68,6 +70,7 @@ def get_finding_service(
     settings: Annotated[ExportSettings, Depends(get_export_settings)],
     clock: Annotated[Callable[[], datetime], Depends(get_clock)],
 ) -> FindingService:
+    """Build the finding service with the configured checklist criteria and clock."""
     return FindingService(repository, ChecklistCriteria(TemplateStore(settings)), clock)
 
 
@@ -96,6 +99,8 @@ class EditFindingRequest(BaseModel):
 
 
 class AuthorResponseRequest(BaseModel):
+    """Accept a position and response text against a specific finding version."""
+
     position: str | None = None
     text: str | None = None
     version: int

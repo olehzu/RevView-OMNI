@@ -12,6 +12,8 @@ from pydantic import BaseModel, Field
 
 
 class ReviewPackageStatus(StrEnum):
+    """Define the Review Package lifecycle statuses exposed by the API."""
+
     IN_PREPARATION = "In preparation"
     MATERIALS_ASSEMBLED = "Materials assembled"
     PENDING_BUILD_VALIDATION = "Pending build validation"
@@ -28,6 +30,8 @@ class Evidence(StrEnum):
 
 
 class Platform(StrEnum):
+    """Identify a supported Platform by its SVN path segment."""
+
     SHARED = "shared"
     ALPHA = "alpha"
     BETA = "beta"
@@ -42,6 +46,8 @@ class Category(StrEnum):
 
 
 class ChangedFile(BaseModel):
+    """Record a file's SVN path, Revision, link, and last author for review."""
+
     path: str
     revision: str | None
     repository_link: str
@@ -58,6 +64,8 @@ class Diff(BaseModel):
 
 
 class JenkinsBuild(BaseModel):
+    """Represent a Jenkins Build selected as evidence for a Review Package."""
+
     build_number: int
     name: str
     result: str
@@ -66,21 +74,29 @@ class JenkinsBuild(BaseModel):
 
 
 class ReviewChecklistTab(BaseModel):
+    """Identify the Changed Files included in one Platform's Review Section."""
+
     platform: Platform
     changed_files: list[str]
 
 
 class ReviewChecklist(BaseModel):
+    """Group the Review Sections for the Platforms touched by the change."""
+
     tabs: list[ReviewChecklistTab]
 
 
 class ReviewRecord(BaseModel):
+    """Identify the Review Record and link it to its package and Jira Ticket."""
+
     id: str
     review_id: str
     jira_ticket_key: str
 
 
 class JiraTicketContext(BaseModel):
+    """Capture Jira Ticket fields when the Review Package is created."""
+
     key: str
     title: str
     status: str
@@ -93,6 +109,8 @@ class JiraTicketContext(BaseModel):
 
 
 class AuditEvent(BaseModel):
+    """Record an actor, action, outcome, and UTC timestamp for a Review Package."""
+
     event_id: str
     actor_identity: str
     action: str
@@ -109,6 +127,8 @@ class MissingMaterial(BaseModel):
 
 
 class ReviewPackage(BaseModel):
+    """Hold the review context, lifecycle status, and observed integration evidence."""
+
     review_id: str
     status: ReviewPackageStatus
     jira_ticket_key: str

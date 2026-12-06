@@ -22,6 +22,7 @@ class AppError(Exception):
     """A failure the application reports to the caller with a stable code."""
 
     def __init__(self, status_code: int, code: str, message: str) -> None:
+        """Capture the HTTP status, stable error code, and safe message."""
         super().__init__(message)
         self.status_code = status_code
         self.code = code
@@ -44,15 +45,18 @@ def error_response(
 
 
 def _unavailable_code(source: str) -> str:
+    """Build the stable outage code for an Integration Gateway source."""
     return f"{source.upper()}_UNAVAILABLE"
 
 
 async def _app_error(_: Request, exc: Exception) -> JSONResponse:
+    """Return an Application error with its declared HTTP status and public message."""
     assert isinstance(exc, AppError)
     return error_response(exc.status_code, exc.code, exc.message)
 
 
 async def _integration_unavailable(_: Request, exc: Exception) -> JSONResponse:
+    """Report unavailable evidence with HTTP 503 and identify its source."""
     assert isinstance(exc, IntegrationUnavailable)
     return error_response(
         503,
@@ -63,6 +67,7 @@ async def _integration_unavailable(_: Request, exc: Exception) -> JSONResponse:
 
 
 async def _integration_refused(_: Request, exc: Exception) -> JSONResponse:
+    """Report an integration commit refusal with HTTP 502 and identify its source."""
     assert isinstance(exc, IntegrationRefused)
     return error_response(
         502,
@@ -73,6 +78,7 @@ async def _integration_refused(_: Request, exc: Exception) -> JSONResponse:
 
 
 async def _validation_failed(_: Request, __: Exception) -> JSONResponse:
+    """Report a malformed request without disclosing submitted values."""
     return error_response(422, "VALIDATION_FAILED", "The request is not valid.")
 
 
@@ -84,6 +90,7 @@ _HTTP_MESSAGES = {
 
 
 async def _http_error(_: Request, exc: Exception) -> JSONResponse:
+    """Translate framework HTTP errors while preserving protocol headers."""
     assert isinstance(exc, StarletteHTTPException)
     return error_response(
         exc.status_code,
@@ -94,6 +101,7 @@ async def _http_error(_: Request, exc: Exception) -> JSONResponse:
 
 
 async def _internal_error(request: Request, exc: Exception) -> JSONResponse:
+    """Log an unexpected failure and return the generic internal error response."""
     # The path and exception type only: never request bodies, source, or diff content (8.2.7).
     logger.error(
         "unhandled error path=%s type=%s", request.url.path, type(exc).__name__

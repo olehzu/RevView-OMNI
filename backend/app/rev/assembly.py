@@ -36,7 +36,10 @@ _CATEGORIES = list(Category)
 
 
 class ReviewPackageNotFound(AppError):
+    """Indicate that no Review Package exists for the requested ID."""
+
     def __init__(self) -> None:
+        """Set the stable lookup error for a missing Review Package."""
         super().__init__(
             404, "REVIEW_PACKAGE_NOT_FOUND", "No review package has that id."
         )
@@ -46,6 +49,7 @@ class ReviewPackageNotInPreparation(AppError):
     """PRE-1: assembly runs only on a package in "In preparation"."""
 
     def __init__(self, status: ReviewPackageStatus) -> None:
+        """Include the current package status in the assembly conflict."""
         super().__init__(
             409,
             "REVIEW_PACKAGE_NOT_IN_PREPARATION",
@@ -58,11 +62,14 @@ class AssemblyIncomplete(AppError):
     """Nothing to assemble; ``message`` names the gap. Nothing is stored."""
 
     def __init__(self, gap: str) -> None:
+        """Identify the evidence gap that prevents assembly from proceeding."""
         super().__init__(409, "ASSEMBLY_INCOMPLETE", gap)
 
 
 class UnclassifiablePath(ValueError):
-    pass
+    """Indicate that a repository path does not identify a supported Platform and
+    Category.
+    """
 
 
 def classify(path: str) -> tuple[Platform, Category]:
@@ -84,17 +91,38 @@ def classify(path: str) -> tuple[Platform, Category]:
 
 
 class AssemblyService:
+    """Collect SVN and Jenkins evidence and derive the Review Package's status."""
+
     def __init__(
         self,
         repository: ReviewPackageRepository,
         svn: SvnAdapter,
         jenkins: JenkinsAdapter,
     ) -> None:
+        """Use Integration Gateway adapters to assemble evidence into the stored
+        package.
+        """
         self._repository = repository
         self._svn = svn
         self._jenkins = jenkins
 
     def assemble(self, review_id: str) -> ReviewPackage:
+        """Collect SVN and Jenkins evidence for a package in preparation.
+
+        Args:
+            review_id: ID of the Review Package to assemble.
+
+        Returns:
+            The updated package with its derived status and observed evidence.
+            Missing Revisions keep the package in preparation. A complete SVN
+            result with no matching build leaves it pending build validation.
+
+        Raises:
+            ReviewPackageNotFound: The package is absent.
+            ReviewPackageNotInPreparation: The package cannot be assembled in its status.
+            AssemblyIncomplete: SVN answered but yielded no usable materials.
+            IntegrationUnavailable: SVN or Jenkins could not provide its evidence.
+        """
         try:
             with _assembly_lock:
                 package = self._assemble(review_id)
@@ -108,6 +136,7 @@ class AssemblyService:
         return package
 
     def _assemble(self, review_id: str) -> ReviewPackage:
+        """Assemble the package snapshot and persist the observed evidence and status."""
         package = self._repository.get(review_id)
         if package is None:
             raise ReviewPackageNotFound()
@@ -222,6 +251,7 @@ class AssemblyService:
         return branch, _diffs(svn_files), missing
 
     def _one_branch(self, ticket_key: str) -> str:
+        """Require exactly one SVN Branch that matches the Jira Ticket key."""
         branches = self._svn.find_branches(ticket_key)
         if not branches:
             raise AssemblyIncomplete(

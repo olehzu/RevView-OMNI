@@ -41,6 +41,9 @@ def probe(url: str, review_id: str, timeout: float) -> tuple[bool, str]:
 
 
 def main() -> None:
+    """Parse probe options and sample Review Package loads and report the successful
+    load ratio.
+    """
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--base-url", default="http://127.0.0.1:8000")
     parser.add_argument("--review-id", default="rev-0001")

@@ -21,12 +21,15 @@ SYNTHETIC_AUTHOR = "Synthetic Author"
 
 
 class ReviewCreationService:
+    """Create Review Packages from Jira Ticket context obtained through the adapter."""
+
     def __init__(
         self,
         repository: ReviewPackageRepository,
         jira: JiraAdapter,
         clock: Callable[[], datetime] | None = None,
     ) -> None:
+        """Set up the repository, Jira adapter, and optional replacement clock."""
         self._repository = repository
         self._jira = jira
         self._clock = clock or utc_now
@@ -37,6 +40,23 @@ class ReviewCreationService:
         selected_platforms: list[str],
         author_identity: str = SYNTHETIC_AUTHOR,
     ) -> ReviewPackage:
+        """Create a Review Package and record its audit event in one write.
+
+        Args:
+            ticket_key: Jira Ticket key used to fetch the review context.
+            selected_platforms: Supported Platform values selected by the Author.
+            author_identity: Identity recorded on the package and audit event.
+
+        Returns:
+            The stored Review Package in preparation, with a Jira Ticket snapshot
+            and a Review Record identifier.
+
+        Raises:
+            AppError: The selection is invalid, the ticket is absent or incomplete,
+                or the generated review ID already exists.
+            IntegrationUnavailable: Jira could not provide ticket evidence.
+            ValueError: The supplied clock returned a time without a UTC offset.
+        """
         platforms = self._validated_platforms(selected_platforms)
         ticket = self._jira.get_ticket(ticket_key)
         if ticket is None:
@@ -96,6 +116,7 @@ class ReviewCreationService:
 
     @staticmethod
     def _validated_platforms(values: list[str]) -> list[Platform]:
+        """Validate the Platform selection and remove duplicates in selection order."""
         supported = [platform.value for platform in Platform]
         if not values or any(value not in supported for value in values):
             choices = ", ".join(supported)

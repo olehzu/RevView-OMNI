@@ -37,6 +37,7 @@ def organization_date(moment: datetime) -> str:
 
 
 def _field_row(document: Document, label: str) -> _Row:
+    """Locate the unique template row whose first cell matches the field label."""
     wanted = label.casefold()
     rows = [
         row
@@ -66,6 +67,7 @@ def _fill(document: Document, label: str, value: str | None) -> None:
 
 
 def _item_under_review(package: ReviewPackage) -> str | None:
+    """Describe the Jira Ticket and SVN Branch when Jira context is available."""
     if package.jira_ticket is None:
         return None  # a seeded package holds no Jira Ticket context
     return (
@@ -75,6 +77,10 @@ def _item_under_review(package: ReviewPackage) -> str | None:
 
 
 class RecordWriter:
+    """Render Review Package context and evidence references into the Word Review
+    Record.
+    """
+
     def write(
         self,
         package: ReviewPackage,
@@ -83,6 +89,7 @@ class RecordWriter:
         folder_link: str,
         diff_names: Sequence[str],
     ) -> bytes:
+        """Fill the supplied document in place and return its DOCX bytes."""
         _fill(document, ITEM_UNDER_REVIEW, _item_under_review(package))
         _fill(document, JIRA_LINKED_ISSUE, package.jira_ticket_key)
         _fill(

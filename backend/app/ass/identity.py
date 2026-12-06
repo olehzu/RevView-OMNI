@@ -1,13 +1,13 @@
-"""Who is calling, until the Identity component supplies the authenticated principal.
+"""Supply the actor for assessment and finding operations in the demo.
 
-``SEC-authenticated-access`` is not built, so every route runs on a developer's machine
-with Synthetic Data, and the caller is the server's synthetic Reviewer. The identity
-never comes from the request body; tests override ``caller_identity`` to act as a
-second Reviewer or as the Author (design/ass.md, Implementation rules).
+The Application authorizes the shared demo account separately. This dependency
+supplies the synthetic Reviewer identity recorded by the services. Tests override
+it to act as a second Reviewer or as the Author (design/ass.md).
 """
 
 SYNTHETIC_REVIEWER = "Synthetic Reviewer"
 
 
 def caller_identity() -> str:
+    """Return the synthetic Reviewer actor used by assessment and finding operations."""
     return SYNTHETIC_REVIEWER

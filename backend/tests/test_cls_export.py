@@ -84,6 +84,8 @@ def _assembled() -> ReviewPackage:
 
 @dataclass
 class World:
+    """Bundle export fixtures, the SVN fake, and an isolated API client."""
+
     client: TestClient
     repository: ReviewPackageRepository
     svn: FakeSvnAdapter
@@ -92,25 +94,30 @@ class World:
     settings: ExportSettings
 
     def export(self) -> Any:
+        """Request artifact export through the API."""
         return self.client.post(EXPORT)
 
     def store(self, **changes: Any) -> ReviewPackage:
+        """Seed the package used by the export scenario."""
         package = self.package().model_copy(update=changes)
         self.repository.save(package)
         return package
 
     def package(self) -> ReviewPackage:
+        """Read the current package snapshot from the fixture repository."""
         package = self.repository.get(REVIEW_ID)
         assert package is not None
         return package
 
     def commit(self) -> FakeCommit:
+        """Return the synthetic SVN commit produced by the export."""
         assert len(self.svn.commits) == 1
         return self.svn.commits[0]
 
 
 @pytest.fixture
 def world(template_source: Path, tmp_path: Path) -> Iterator[World]:
+    """Wire isolated export settings, repository state, and SVN into the API."""
     checklist = Path(
         shutil.copy(template_source / "synthetic-review-checklist.xlsx", tmp_path)
     )
@@ -136,6 +143,7 @@ def world(template_source: Path, tmp_path: Path) -> Iterator[World]:
 
 
 def _sheet_rows(workbook: Workbook, platform: str) -> list[list[Any]]:
+    """Read worksheet values for the requested Platform."""
     sheet = workbook[f"Review Data - {platform.capitalize()}"]
     return [list(r) for r in sheet.iter_rows(min_row=7, values_only=True)]
 
@@ -159,6 +167,7 @@ FILLED = (
 
 
 def _record(source: bytes | Path) -> DocxDocument:
+    """Open a Review Record from committed bytes or a local template path."""
     return docx.Document(BytesIO(source) if isinstance(source, bytes) else str(source))
 
 
@@ -175,10 +184,12 @@ def _field_row(document: DocxDocument, label: str) -> tuple[Table, _Row]:
 
 
 def _field_value(content: bytes, label: str) -> str:
+    """Read a labeled field from the generated Review Record."""
     return _field_row(_record(content), label)[1].cells[1].text
 
 
 def _table_texts(document: DocxDocument) -> list[list[list[str]]]:
+    """Capture table cell text to compare the template and generated document."""
     return [
         [[cell.text for cell in row.cells] for row in table.rows]
         for table in document.tables
@@ -186,6 +197,7 @@ def _table_texts(document: DocxDocument) -> list[list[list[str]]]:
 
 
 def _committed_checklist(w: World) -> Workbook:
+    """Open the Review Checklist from the synthetic SVN commit."""
     return load_workbook(BytesIO(w.commit().files[CHECKLIST_FILE]))
 
 
@@ -193,6 +205,7 @@ def _committed_checklist(w: World) -> Workbook:
 
 
 def test_main_flow_commits_everything_in_one_commit_and_reports_it(world: World):
+    """Verify that SVN receives all artifacts in one commit and the API reports it."""
     response = world.export()
 
     assert response.status_code == 200
@@ -233,6 +246,7 @@ def test_export_leaves_the_review_package_unchanged(world: World):
 
 
 def test_checklist_lists_each_platforms_changed_files_from_row_7(world: World):
+    """Verify that the checklist lists each Platform's changed files from row 7."""
     world.export()
     workbook = _committed_checklist(world)
 
@@ -268,6 +282,9 @@ def test_checklist_lists_each_platforms_changed_files_from_row_7(world: World):
 def test_checklist_fills_b1_with_each_touched_branch_root_and_b3_with_the_build(
     world: World,
 ):
+    """Verify that the checklist fills B1 with each touched branch root and B3 with the
+    build.
+    """
     world.export()
     alpha = _committed_checklist(world)["Review Data - Alpha"]
 
@@ -281,6 +298,7 @@ def test_checklist_fills_b1_with_each_touched_branch_root_and_b3_with_the_build(
 def test_an_untouched_platforms_tab_is_kept_with_no_rows_and_blank_b1_b3(
     world: World,
 ):
+    """Keep untouched Platform tabs with blank branch, build, and file fields."""
     world.export()
     workbook = _committed_checklist(world)
 
@@ -310,6 +328,7 @@ def test_each_tabs_files_equal_that_platforms_diff_files(world: World):
 
 
 def test_a_blank_last_author_stays_blank(world: World):
+    """Verify that a blank last author stays blank."""
     package = world.package()
     package.diffs[0].changed_files[0].last_author = None
     world.repository.save(package)
@@ -343,6 +362,7 @@ def _layout(sheet: Any) -> dict[str, Any]:
 def test_the_checklist_keeps_the_templates_merges_validation_and_formatting(
     world: World,
 ):
+    """Preserve the checklist template merges, validation rules, and formatting."""
     template = load_workbook(world.checklist)
 
     world.export()
@@ -369,6 +389,7 @@ def test_the_checklist_keeps_the_templates_merges_validation_and_formatting(
 def test_record_fills_the_three_fields_and_leaves_every_other_unchanged(
     world: World,
 ):
+    """Check the export fields and preserve the remaining Review Record cells."""
     template = _record(world.record)
 
     world.export()
@@ -395,6 +416,7 @@ def test_record_fills_the_three_fields_and_leaves_every_other_unchanged(
 
 
 def _with_creation_context(world: World, created_at: datetime) -> None:
+    """Seed the review creation fields that populate the Review Record."""
     world.store(
         created_at=created_at,
         author_identity="Synthetic Author",
@@ -413,6 +435,7 @@ def _with_creation_context(world: World, created_at: datetime) -> None:
 
 
 def test_record_fills_the_four_fields_from_the_package(world: World):
+    """Populate the Review Record fields captured during review creation."""
     _with_creation_context(world, datetime(2026, 12, 2, 20, 0, tzinfo=UTC))
 
     data = world.export().json()["data"]
@@ -469,6 +492,7 @@ def test_a_new_record_field_missing_from_the_template_is_unavailable(
 
 
 def test_record_value_skips_the_label_cell_when_it_is_merged(world: World):
+    """Verify that record value skips the label cell when it is merged."""
     document = _record(world.record)
     table, _ = _field_row(document, JIRA_FIELD)
     table.add_column(Inches(1))
@@ -486,6 +510,7 @@ def test_record_value_skips_the_label_cell_when_it_is_merged(world: World):
 
 
 def test_file_names_use_the_configured_prefix(world: World):
+    """Verify that file names use the configured prefix."""
     world.settings = ExportSettings(
         str(world.checklist), str(world.record), prefix="SYN-PFX"
     )
@@ -508,6 +533,7 @@ def test_file_names_use_the_configured_prefix(world: World):
 def test_a_package_not_materials_assembled_is_not_exportable(
     world: World, status: ReviewPackageStatus
 ):
+    """Refuse artifact export unless the package is Materials assembled."""
     world.store(status=status)
 
     response = world.export()
@@ -523,6 +549,7 @@ def test_a_package_not_materials_assembled_is_not_exportable(
 
 
 def _unavailable(response: Any, template: str) -> None:
+    """Assert the response identifies the unavailable template safely."""
     assert response.status_code == 503
     error = response.json()["error"]
     assert error["code"] == "EXPORT_TEMPLATE_UNAVAILABLE"
@@ -538,6 +565,7 @@ TEMPLATES = [
 
 @pytest.mark.parametrize(("which", "name"), TEMPLATES)
 def test_a_template_with_no_path_is_unavailable(world: World, which: str, name: str):
+    """Verify that a template with no path is unavailable."""
     world.settings = ExportSettings(
         None if which == "checklist" else str(world.checklist),
         None if which == "record" else str(world.record),
@@ -551,6 +579,7 @@ def test_a_template_with_no_path_is_unavailable(world: World, which: str, name: 
 def test_a_missing_template_file_is_unavailable_and_its_path_is_not_shown(
     world: World, which: str, name: str
 ):
+    """Verify that a missing template file is unavailable and its path is not shown."""
     path: Path = getattr(world, which)
     path.unlink()
 
@@ -563,6 +592,7 @@ def test_a_missing_template_file_is_unavailable_and_its_path_is_not_shown(
 
 @pytest.mark.parametrize(("which", "name"), TEMPLATES)
 def test_an_unreadable_template_is_unavailable(world: World, which: str, name: str):
+    """Verify that an unreadable template is unavailable."""
     path: Path = getattr(world, which)
     path.write_bytes(b"not an office document")
 
@@ -571,6 +601,7 @@ def test_an_unreadable_template_is_unavailable(world: World, which: str, name: s
 
 
 def _edit_checklist(world: World, change: Any) -> None:
+    """Apply a workbook mutation to the configured checklist fixture."""
     workbook = load_workbook(world.checklist)
     change(workbook)
     workbook.save(world.checklist)
@@ -589,6 +620,7 @@ def _edit_checklist(world: World, change: Any) -> None:
 def test_a_checklist_without_exactly_one_tab_per_platform_is_unavailable(
     world: World, change: Any
 ):
+    """Verify that a checklist without exactly one tab per platform is unavailable."""
     _edit_checklist(world, change)
 
     _unavailable(world.export(), "Review Checklist template")
@@ -596,6 +628,7 @@ def test_a_checklist_without_exactly_one_tab_per_platform_is_unavailable(
 
 
 def test_tab_names_match_by_their_platform_suffix_ignoring_case(world: World):
+    """Verify that tab names match by their platform suffix ignoring case."""
     _edit_checklist(
         world,
         lambda wb: setattr(wb["Review Data - Alpha"], "title", "Data Review - ALPHA"),
@@ -608,6 +641,7 @@ def test_tab_names_match_by_their_platform_suffix_ignoring_case(world: World):
 
 
 def test_a_package_without_diffs_is_incomplete(world: World):
+    """Verify that a package without diffs is incomplete."""
     world.store(diffs=[])
 
     response = world.export()
@@ -619,6 +653,7 @@ def test_a_package_without_diffs_is_incomplete(world: World):
 
 
 def test_a_diff_without_changed_files_is_incomplete(world: World):
+    """Verify that a diff without changed files is incomplete."""
     package = world.package()
     package.diffs[1].changed_files = []
     world.repository.save(package)
@@ -631,6 +666,7 @@ def test_a_diff_without_changed_files_is_incomplete(world: World):
 
 
 def test_a_changed_file_without_a_revision_is_incomplete(world: World):
+    """Verify that a changed file without a revision is incomplete."""
     path = "code/alpha/branches/SYN-1-timer-fix/src/scheduler.c"
     world.store(missing=[MissingMaterial(path=path, missing="revision")])
 
@@ -643,6 +679,7 @@ def test_a_changed_file_without_a_revision_is_incomplete(world: World):
 
 @pytest.mark.parametrize("key", ["", "SYN/1", "SYN-1@5", "..", "SYN 1", "SYN\\1"])
 def test_a_ticket_key_that_cannot_name_one_folder_is_incomplete(world: World, key: str):
+    """Verify that a ticket key that cannot name one folder is incomplete."""
     world.store(jira_ticket_key=key)
 
     response = world.export()
@@ -668,7 +705,10 @@ def test_blank_reviewer_fields_do_not_block_the_export(world: World):
 def test_a_writer_that_fails_gives_generation_failed_and_commits_nothing(
     world: World, monkeypatch: pytest.MonkeyPatch, writer: str
 ):
+    """Verify that a writer that fails gives generation failed and commits nothing."""
+
     def fail(*_: Any) -> bytes:
+        """Simulate a document writer error before SVN can receive any files."""
         raise RuntimeError("synthetic generation failure")
 
     monkeypatch.setattr(getattr(export_module, writer), "write", fail)
@@ -685,6 +725,7 @@ def test_a_writer_that_fails_gives_generation_failed_and_commits_nothing(
 
 
 def test_svn_not_answering_is_unavailable_never_success(world: World):
+    """Report unavailable SVN evidence when export cannot confirm a commit."""
     world.svn.fail_on = {"commit_files"}
 
     response = world.export()
@@ -696,6 +737,7 @@ def test_svn_not_answering_is_unavailable_never_success(world: World):
 
 
 def test_svn_refusing_the_commit_is_commit_failed(world: World):
+    """Report a commit failure when SVN explicitly refuses the export."""
     world.svn.refuse_on = {"commit_files"}
 
     response = world.export()
@@ -711,6 +753,7 @@ def test_svn_refusing_the_commit_is_commit_failed(world: World):
 def test_checklist_labels_moved_to_other_rows_still_fill_the_right_cells(
     world: World,
 ):
+    """Verify that the checklist labels moved to other rows still fill the right cells."""
     _edit_checklist(
         world,
         lambda wb: [
@@ -743,6 +786,7 @@ def test_checklist_labels_moved_to_other_rows_still_fill_the_right_cells(
 def test_a_checklist_label_missing_or_repeated_is_unavailable(
     world: World, change: Any
 ):
+    """Verify that a checklist label missing or repeated is unavailable."""
     _edit_checklist(world, change)
 
     _unavailable(world.export(), "Review Checklist template")
@@ -750,6 +794,7 @@ def test_a_checklist_label_missing_or_repeated_is_unavailable(
 
 
 def test_record_field_moved_to_another_row_still_fills(world: World):
+    """Verify that the writer fills a Review Record field after it moves."""
     document = _record(world.record)
     table, row = _field_row(document, JIRA_FIELD)
     table.rows[0]._tr.addprevious(row._tr)  # now the table's first row
@@ -765,6 +810,7 @@ def test_record_field_moved_to_another_row_still_fills(world: World):
 
 @pytest.mark.parametrize("repeat", [False, True], ids=["missing", "repeated"])
 def test_a_record_field_missing_or_repeated_is_unavailable(world: World, repeat: bool):
+    """Verify that a record field missing or repeated is unavailable."""
     document = _record(world.record)
     if repeat:
         dates, _ = _field_row(document, "Date opened")
@@ -783,6 +829,7 @@ def test_a_record_field_missing_or_repeated_is_unavailable(world: World, repeat:
 def test_a_repeat_export_commits_the_same_names_again_with_a_new_revision(
     world: World,
 ):
+    """Verify that a repeat export commits the same names again with a new revision."""
     first = world.export().json()["data"]
     second = world.export().json()["data"]
 
@@ -793,6 +840,7 @@ def test_a_repeat_export_commits_the_same_names_again_with_a_new_revision(
 
 
 def test_an_unknown_package_is_not_found(world: World):
+    """Verify that an unknown package returns HTTP 404."""
     response = world.client.post("/api/v1/review-packages/rev-none/export")
 
     assert response.status_code == 404
@@ -806,6 +854,7 @@ def test_an_unknown_package_is_not_found(world: World):
 def test_the_log_line_names_the_outcome_but_no_content_or_path(
     world: World, caplog: pytest.LogCaptureFixture
 ):
+    """Verify that the log line names the outcome but no content or path."""
     with caplog.at_level(logging.INFO, logger="app.cls.export"):
         revision = world.export().json()["data"]["revision"]
 
@@ -826,12 +875,14 @@ CONTENT_TYPES = {
 
 
 def _download(w: World, name: str, revision: Any, review_id: str = REVIEW_ID) -> Any:
+    """Request a named export artifact at the supplied SVN Revision."""
     path = f"/api/v1/review-packages/{review_id}/export/files/{quote(name, safe='')}"
     query = "" if revision is None else f"?revision={revision}"
     return w.client.get(path + query)
 
 
 def _error(response: Any, status: int, code: str) -> dict[str, Any]:
+    """Assert the expected HTTP status and stable API error code."""
     assert response.status_code == status
     error: dict[str, Any] = response.json()["error"]
     assert error["code"] == code
@@ -839,6 +890,7 @@ def _error(response: Any, status: int, code: str) -> dict[str, Any]:
 
 
 def test_each_exported_file_downloads_as_committed(world: World):
+    """Verify that each exported file downloads as committed."""
     data = world.export().json()["data"]
     commit = world.commit()
 
@@ -860,6 +912,7 @@ def test_each_exported_file_downloads_as_committed(world: World):
 def test_a_name_not_this_packages_is_not_found_and_svn_is_not_read(
     world: World, name: str
 ):
+    """Reject a filename outside the package export before calling SVN."""
     revision = world.export().json()["data"]["revision"]
 
     _error(_download(world, name, revision), 404, "EXPORT_FILE_NOT_FOUND")
@@ -867,6 +920,7 @@ def test_a_name_not_this_packages_is_not_found_and_svn_is_not_read(
 
 
 def test_a_file_absent_at_that_revision_is_not_found(world: World):
+    """Verify that a file absent at that revision is not found."""
     revision = int(world.export().json()["data"]["revision"])
 
     _error(_download(world, CHECKLIST_FILE, revision - 1), 404, "EXPORT_FILE_NOT_FOUND")
@@ -878,6 +932,7 @@ def test_a_file_absent_at_that_revision_is_not_found(world: World):
 def test_a_missing_or_bad_revision_is_a_validation_failure(
     world: World, revision: str | None
 ):
+    """Verify that a missing or bad revision is a validation failure."""
     world.export()
 
     _error(_download(world, CHECKLIST_FILE, revision), 422, "VALIDATION_FAILED")
@@ -885,6 +940,7 @@ def test_a_missing_or_bad_revision_is_a_validation_failure(
 
 
 def test_svn_not_answering_a_download_is_unavailable(world: World):
+    """Verify that SVN not answering a download is unavailable."""
     revision = world.export().json()["data"]["revision"]
     world.svn.fail_on = {"read_file"}
 
@@ -893,6 +949,7 @@ def test_svn_not_answering_a_download_is_unavailable(world: World):
 
 
 def test_a_download_for_an_unknown_package_is_not_found(world: World):
+    """Verify that a download for an unknown package is not found."""
     response = _download(world, CHECKLIST_FILE, 1, review_id="rev-none")
 
     _error(response, 404, "REVIEW_PACKAGE_NOT_FOUND")
@@ -900,6 +957,7 @@ def test_a_download_for_an_unknown_package_is_not_found(world: World):
 
 
 def test_a_non_latin_1_file_name_downloads_with_an_ascii_fallback(world: World):
+    """Verify that a non-Latin-1 file name downloads with an ASCII fallback."""
     world.store(jira_ticket_key="SYN-1€")
     data = world.export().json()["data"]
     name = "SYN-1€ Review Checklist.xlsx"
@@ -916,6 +974,7 @@ def test_a_non_latin_1_file_name_downloads_with_an_ascii_fallback(world: World):
 
 @pytest.mark.parametrize("key", ["..", "SYN/1"])
 def test_an_unsafe_ticket_key_downloads_nothing(world: World, key: str):
+    """Verify that an unsafe ticket key downloads nothing."""
     world.store(jira_ticket_key=key)
 
     response = _download(world, f"{key} Review Checklist.xlsx", 1)
@@ -927,6 +986,7 @@ def test_an_unsafe_ticket_key_downloads_nothing(world: World, key: str):
 def test_the_download_log_line_names_the_file_but_not_its_content(
     world: World, caplog: pytest.LogCaptureFixture
 ):
+    """Verify that the download log line names the file but not its content."""
     revision = world.export().json()["data"]["revision"]
     name = f"{TICKET}-shared-tools.diff"
 
