@@ -1,27 +1,44 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { request, type Fetch } from "../api";
-import {
-  getSession,
-  isSession,
-  setSession,
-  subscribeSession,
-  withoutProviderTokens,
-} from "./session";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { browserFetch, request, type Fetch } from "../api";
+import { getSession, isSession, setSession, subscribeSession } from "./session";
 
-afterEach(() => setSession(null));
+afterEach(() => {
+  setSession(null);
+  vi.unstubAllGlobals();
+});
 
 describe("demo authentication", () => {
-  it("discards confirmation URL tokens without establishing a session", () => {
-    expect(
-      withoutProviderTokens(
-        "https://demo.example.invalid/?review=rev-1#access_token=private&refresh_token=private",
-      ),
-    ).toBe("/?review=rev-1");
-    expect(
-      withoutProviderTokens("https://demo.example.invalid/#checklist"),
-    ).toBeNull();
+  it("sends the bearer token on the browser fetch used for file downloads", async () => {
+    setSession({ access_token: "synthetic-token", user_id: "demo" });
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) =>
+        new Response("file bytes", { status: 200 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const path =
+      "/api/v1/review-packages/rev-1/export/files/checklist.xlsx?revision=5";
+    const response = await browserFetch(path, { method: "GET" });
+    expect(await response.text()).toBe("file bytes");
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(path);
+    const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
+    expect(new Headers(init.headers).get("Authorization")).toBe(
+      "Bearer synthetic-token",
+    );
+  });
+
+  it("clears expired credentials on a file-download response", async () => {
+    setSession({ access_token: "expired", user_id: "demo" });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("unauthorized", { status: 401 })),
+    );
+    await browserFetch(
+      "/api/v1/review-packages/rev-1/export/files/checklist.xlsx?revision=5",
+      { method: "GET" },
+    );
     expect(getSession()).toBeNull();
   });
+
   it("rejects malformed sessions", () => {
     expect(isSession({ access_token: "", user_id: "demo" })).toBe(false);
     expect(isSession({ access_token: "token" })).toBe(false);

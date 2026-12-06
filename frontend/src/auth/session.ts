@@ -7,15 +7,6 @@ export interface Session {
 let session: Session | null = null;
 const listeners = new Set<() => void>();
 
-/** Email confirmation can redirect with provider tokens. Discard, never adopt them. */
-export function withoutProviderTokens(href: string): string | null {
-  const url = new URL(href);
-  const fragment = new URLSearchParams(url.hash.slice(1));
-  if (!fragment.has("access_token") && !fragment.has("refresh_token"))
-    return null;
-  return url.pathname + url.search;
-}
-
 export function getSession(): Session | null {
   return session;
 }

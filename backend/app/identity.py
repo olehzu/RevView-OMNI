@@ -152,6 +152,6 @@ def require_authentication(
     request: WebRequest,
     provider: Annotated[SupabaseIdentity, Depends(get_identity_provider)],
 ) -> None:
-    public = {"/api/v1/health", "/api/v1/auth/sign-in", "/api/v1/auth/sign-up"}
+    public = {"/api/v1/health", "/api/v1/auth/sign-in"}
     if request.url.path not in public:
         provider.authorize(bearer_token(request))

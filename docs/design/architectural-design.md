@@ -316,7 +316,7 @@ Hosting and operating constraints remain unanswered in [OI-18](../requirements/O
 ## 8. Crosscutting Concepts
 
 **Synthetic demo identity exception (2026-12-05):** Ethan reports team agreement
-to use Supabase Auth temporarily, with sign-in/sign-up and access restricted to
+to use Supabase Auth temporarily, with sign-in/sign-out and access restricted to
 one configured shared test user. [Identity design](identity.md) defines the
 guard, Author identity and session behavior. It supersedes deferred-auth notes
 for the demo only. Corporate identity and `OI-23` remain open.

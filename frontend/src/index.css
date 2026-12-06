@@ -25,7 +25,6 @@ body {
 
 .auth-form input,
 .auth-form button,
-.auth-switch,
 .auth-toolbar button {
   padding: 0.65rem;
   font: inherit;
@@ -35,18 +34,9 @@ body {
   min-width: 0;
 }
 
-.auth-switch {
-  margin-top: 1rem;
-}
-
 .auth-footnote {
   color: #555;
   font-size: 0.9rem;
-}
-
-.auth-notice {
-  padding: 1rem;
-  background: #edf5ff;
 }
 
 .auth-toolbar {

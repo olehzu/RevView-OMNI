@@ -12,16 +12,14 @@ access the demo. Corporate sign-on (`OI-23`) remains open.
 - Require `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `REVVIEW_DEMO_USER_ID` at
   startup. Reject missing settings, non-HTTPS origins and secret/service-role
   keys. OMNI forwards passwords to Supabase but never stores or logs them.
-- Signup follows the provider's email-confirmation policy, returns no session,
-  and grants no demo permission. Only the verified configured user ID can sign
-  in to the demo. No client-supplied role or Author is accepted.
+- Provide sign-in and sign-out only; account creation is performed privately in
+  the Supabase dashboard. Only the verified configured user ID can access the
+  demo. No client-supplied role or Author is accepted.
 - Verify each protected request through `/auth/v1/user`, not JWT decoding or a
   frontend flag. Provider outages never grant access.
 - Hold access tokens in browser memory only. Do not return/store refresh tokens.
   Reload or expiry requires sign-in again. Authentication rejection clears the
   session and unmounts review data; an outage allows retry.
-  Provider tokens in an email-confirmation URL fragment are discarded at page
-  startup, never adopted as a session. The user must sign in normally.
 - Creation and its Audit Event use the verified user ID. Existing synthetic
   fixtures with no Author or `Synthetic Author` belong to the shared demo user.
   Refuse read/assembly/export for an explicitly different Author.
@@ -70,7 +68,6 @@ sequenceDiagram
 | Endpoint | Success | Failure |
 |---|---|---|
 | POST `/api/v1/auth/sign-in` | `data: {access_token, user_id}` | Bad credentials/token: 401 `AUTH_REJECTED`; other user: 403 `DEMO_ACCESS_DENIED`; malformed provider result/outage: 503 `AUTH_UNAVAILABLE` |
-| POST `/api/v1/auth/sign-up` | Generic confirmation instructions, no session | Provider rejection: 401 `AUTH_REJECTED`; registration grants no demo access |
 | POST `/api/v1/auth/sign-out` | `data: {signed_out: true}` | Requires shared-account token; client clears its session even on failure |
 | Protected API routes | Existing contract | Missing/malformed bearer: 401 `AUTH_REQUIRED`; invalid/expired: 401; wrong user/owner: 403; outage: 503 |
 | Credential endpoints | Password handled only in transit | Invalid/extra fields: 422 `VALIDATION_FAILED`; provider throttle: 429 `AUTH_RATE_LIMITED` |
@@ -80,14 +77,16 @@ sequenceDiagram
 | Case | Evidence |
 |---|---|
 | Anonymous API areas refused; shared user allowed; other/expired token refused | `backend/tests/test_identity.py` |
-| Signup returns no session; role field rejected; logout calls provider | `backend/tests/test_identity.py` |
+| Sign-in returns only the approved session; logout calls provider | `backend/tests/test_identity.py` |
 | Missing/secret settings rejected; outage/throttle errors safe | `backend/tests/test_identity.py` |
 | Foreign-owner read/assembly/export refused; verified creation Author | `backend/tests/test_identity.py` and creation tests |
 | Bearer attached to API/export, expiry clears session, outage permits retry | `frontend/src/auth/session.test.ts` |
 | Sign-in markup and workspace visibility | React server-render checks |
-| Form interaction, email confirmation, real provider and deployment | Pending Supabase project/test-user setup and browser checks |
+| Form interaction, real provider and deployment | Pending Supabase project/test-user setup and browser checks |
 
 Workflow tests explicitly override authentication with a synthetic principal in
 `tests/conftest.py`. Auth tests remove those overrides and exercise actual guards
 with fake Supabase transport. No tests contact a real project.
 Setup: [Supabase demo](../supabase-demo.md).
+
+Sign-in-only scope follows [review of #77](https://github.com/olehzu/RevView-OMNI/pull/77#issuecomment-7446743081).

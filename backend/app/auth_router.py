@@ -36,23 +36,6 @@ def sign_in(
     return {"data": {"access_token": token, "user_id": principal.user_id}}
 
 
-@router.post("/sign-up")
-def sign_up(
-    body: Credentials, provider: Provider, response: Response
-) -> dict[str, Any]:
-    provider.call(
-        "POST", "/signup", {"email": body.email.strip(), "password": body.password}
-    )
-    response.headers["Cache-Control"] = "no-store"
-    # Provider may require email confirmation, or hide an existing account.
-    # Never imply that registration grants access or automatically sign in.
-    return {
-        "data": {
-            "message": "If registration was accepted, follow any confirmation email, then sign in. Demo access remains limited to the shared test account."
-        }
-    }
-
-
 @router.post("/sign-out")
 def sign_out(
     request: Request, provider: Provider, response: Response

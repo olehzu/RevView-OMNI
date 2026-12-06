@@ -118,31 +118,6 @@ def test_sign_in_returns_only_the_approved_session(auth: Any):
     assert "refresh_token" not in response.text
 
 
-def test_sign_up_never_returns_a_session_or_claims_demo_access(auth: Any):
-    client, _, paths = auth
-    response = client.post(
-        "/api/v1/auth/sign-up",
-        json={"email": "synthetic@example.invalid", "password": "synthetic-password"},
-    )
-    assert response.status_code == 200
-    assert "shared test account" in response.json()["data"]["message"]
-    assert "access_token" not in response.text
-    assert paths == ["/signup"]
-
-
-def test_signup_cannot_assign_a_role(auth: Any):
-    client, _, _ = auth
-    response = client.post(
-        "/api/v1/auth/sign-up",
-        json={
-            "email": "synthetic@example.invalid",
-            "password": "synthetic-password",
-            "role": "admin",
-        },
-    )
-    assert response.status_code == 422
-
-
 def test_logout_calls_the_provider(auth: Any):
     client, _, paths = auth
     response = client.post(

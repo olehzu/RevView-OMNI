@@ -81,7 +81,16 @@ export function parseEnvelope<T>(status: number, body: unknown): ApiResult<T> {
   return unreachable();
 }
 
-export const browserFetch: Fetch = (input, init) => fetch(input, init);
+/** Also used by file downloads, which do not read the JSON envelope. */
+export const browserFetch: Fetch = async (input, init) => {
+  const headers = new Headers(init?.headers);
+  const session = getSession();
+  if (session !== null)
+    headers.set("Authorization", `Bearer ${session.access_token}`);
+  const response = await fetch(input, { ...init, headers });
+  if (response.status === 401) setSession(null);
+  return response;
+};
 
 /**
  * Calls an API resource and reads its envelope. A rejected fetch or a body that
