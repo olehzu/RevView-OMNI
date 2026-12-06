@@ -1,5 +1,13 @@
 import { type SubmitEvent, useEffect, useRef, useState } from "react";
 import type { ApiError } from "../api";
+import {
+  assessmentMessages,
+  isResolved,
+  listReviewSections,
+  progressLabel,
+  type ReviewSections,
+} from "../ass/assessment";
+import SectionAssessmentPage from "../ass/SectionAssessmentPage";
 import ExportPanel from "../cls/ExportPanel";
 import { messageFor } from "../errors";
 import {
@@ -14,6 +22,7 @@ import {
   groupDiffs,
   initialReviewId,
   noMatchingBuild,
+  type Platform,
   type ReviewPackage,
   reviewPackageMessages,
   safeLink,
@@ -51,6 +60,7 @@ function ReviewPackagePage({
   const [pkg, setPkg] = useState<ReviewPackage | null>(null);
   const [errors, setErrors] = useState<ShownError[]>([]);
   const [busy, setBusy] = useState(false);
+  const [assessing, setAssessing] = useState<Platform | null>(null);
   const openedFor = useRef<string | null>(null);
 
   async function loadPackage(id: string, startAssembly = false) {
@@ -119,6 +129,25 @@ function ReviewPackagePage({
     void loadPackage(openReviewId, autoAssemble);
   }, [openReviewId, autoAssemble]);
 
+  if (pkg && assessing) {
+    return (
+      <SectionAssessmentPage
+        key={`${pkg.review_id}/${assessing}`}
+        reviewId={pkg.review_id}
+        platform={assessing}
+        onBack={(error) => {
+          setAssessing(null);
+          // Reload, so the status and the section list are current (design/ass.md).
+          void loadPackage(pkg.review_id).then(() => {
+            if (error) {
+              setErrors((current) => [...current, error]);
+            }
+          });
+        }}
+      />
+    );
+  }
+
   return (
     <>
       <button type="button" onClick={onBackToDashboard} disabled={busy}>
@@ -153,6 +182,7 @@ function ReviewPackagePage({
           busy={busy}
           onAssemble={() => void assemble()}
           onReload={() => void loadPackage(pkg.review_id)}
+          onAssess={setAssessing}
         />
       )}
     </>
@@ -164,11 +194,13 @@ function PackageView({
   busy,
   onAssemble,
   onReload,
+  onAssess,
 }: {
   pkg: ReviewPackage;
   busy: boolean;
   onAssemble: () => void;
   onReload: () => void;
+  onAssess: (platform: Platform) => void;
 }) {
   return (
     <section aria-label="Review package">
@@ -236,6 +268,7 @@ function PackageView({
       <Diffs pkg={pkg} />
       <Builds pkg={pkg} />
       <Checklist pkg={pkg} />
+      <Sections pkg={pkg} busy={busy} onAssess={onAssess} />
     </section>
   );
 }
@@ -390,6 +423,95 @@ function Checklist({ pkg }: { pkg: ReviewPackage }) {
           ))}
         </ul>
       </div>
+    </section>
+  );
+}
+
+/**
+ * The Review Sections with each Reviewer's progress, and Assess per section
+ * (UC-ASS-assess-review-section, step 1; design/ass.md).
+ */
+function Sections({
+  pkg,
+  busy,
+  onAssess,
+}: {
+  pkg: ReviewPackage;
+  busy: boolean;
+  onAssess: (platform: Platform) => void;
+}) {
+  const [sections, setSections] = useState<ReviewSections | null>(null);
+  const [error, setError] = useState<ShownError | null>(null);
+  const hasChecklist = (pkg.review_checklist?.tabs.length ?? 0) > 0;
+
+  // Every load of the package (a new `pkg`) reads the list again, so progress is
+  // current; a reply for an earlier load is dropped, and no earlier error stays.
+  useEffect(() => {
+    setSections(null);
+    setError(null);
+    if ((pkg.review_checklist?.tabs.length ?? 0) === 0) {
+      return;
+    }
+    let current = true;
+    void listReviewSections(pkg.review_id).then((result) => {
+      if (!current) {
+        return;
+      }
+      if (result.ok) {
+        setSections(result.data);
+      } else {
+        setError({
+          message: messageFor(result.error, assessmentMessages(pkg.review_id)),
+          code: result.error.code,
+        });
+      }
+    });
+    return () => {
+      current = false;
+    };
+  }, [pkg]);
+
+  if (!hasChecklist) {
+    return null;
+  }
+  return (
+    <section>
+      <h2>Review Sections</h2>
+      {error && (
+        <div className="error" role="alert">
+          <p>{error.message}</p>
+          <small>{error.code}</small>
+        </div>
+      )}
+      {sections && (
+        <>
+          {sections.needs_follow_up && (
+            <p className="alert">This review needs follow-up.</p>
+          )}
+          <ul className="section-list">
+            {sections.sections.map((s) => (
+              <li key={s.platform}>
+                <strong>{s.platform}</strong>:{" "}
+                {s.assessments.length === 0
+                  ? "unassessed"
+                  : s.assessments
+                      .map(
+                        (a) =>
+                          `${a.reviewer_identity} ${progressLabel(a)}${isResolved(a.state) ? "" : " (unresolved)"}`,
+                      )
+                      .join("; ")}{" "}
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => onAssess(s.platform)}
+                >
+                  Assess
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </section>
   );
 }

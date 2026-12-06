@@ -1,5 +1,6 @@
 from fastapi import FastAPI
 
+from app.ass.router import router as assessment_router
 from app.cls.router import router as export_router
 from app.errors import register_error_handlers
 from app.observability import configure_logging, register_observability
@@ -14,6 +15,7 @@ register_observability(app)
 app.include_router(review_package_router)
 app.include_router(ticket_router)
 app.include_router(export_router)
+app.include_router(assessment_router)
 
 
 @app.get("/api/v1/health")

@@ -137,3 +137,22 @@ td {
   font-weight: 600;
   text-decoration: underline;
 }
+
+.grid-scroll {
+  overflow-x: auto;
+}
+
+.assessment-grid td.gap {
+  background: #fff4e0;
+}
+
+.notice {
+  border: 1px solid #2e7d32;
+  background: #edf7ee;
+  padding: 0.5rem 1rem;
+  margin: 1rem 0;
+}
+
+.section-list li {
+  margin-bottom: 0.5rem;
+}

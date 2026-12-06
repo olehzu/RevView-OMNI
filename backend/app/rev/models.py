@@ -15,6 +15,9 @@ class ReviewPackageStatus(StrEnum):
     IN_PREPARATION = "In preparation"
     MATERIALS_ASSEMBLED = "Materials assembled"
     PENDING_BUILD_VALIDATION = "Pending build validation"
+    NOTIFIED = "Notified"
+    """Spelled as UC-NOT-notify-reviewers spells it. Nothing here moves a package into
+    it; until that use case is built, only seeded and test packages hold it (design/ass.md)."""
 
 
 class Evidence(StrEnum):

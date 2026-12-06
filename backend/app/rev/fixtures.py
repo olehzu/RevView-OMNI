@@ -6,12 +6,16 @@ production content.
 
 from datetime import UTC, datetime
 
-from app.integration.jenkins import JenkinsBuild
+from app.integration.jenkins import FakeJenkinsAdapter, JenkinsBuild
 from app.integration.jira import JiraTicket
-from app.integration.svn import SvnChangedFile
+from app.integration.svn import FakeSvnAdapter, SvnChangedFile
+from app.rev.assembly import AssemblyService
+from app.rev.creation import SYNTHETIC_AUTHOR
 from app.rev.models import ReviewPackage, ReviewPackageStatus
+from app.rev.repository import ReviewPackageRepository
 
 REVIEW_ID = "rev-0001"
+NOTIFIED_REVIEW_ID = "rev-0002"
 JIRA_TICKET_KEY = "SYN-1"
 SVN_BRANCH = "SYN-1-timer-fix"
 
@@ -131,6 +135,31 @@ def review_package() -> ReviewPackage:
         status=ReviewPackageStatus.IN_PREPARATION,
         jira_ticket_key=JIRA_TICKET_KEY,
     )
+
+
+def notified_review_package() -> ReviewPackage:
+    """A package already "Notified", so a Reviewer can reach assessment until
+    UC-NOT-notify-reviewers is built (design/ass.md, Key decisions).
+
+    Its materials come from a real assembly of the SYN-1 Synthetic Data: Diffs on the
+    shared and alpha Platforms, a Review Checklist with those two tabs, and build #57
+    preselected, so its tabs equal its Diffs by construction (``BR-diff-checklist-match``).
+    """
+    repository = ReviewPackageRepository()
+    repository.save(
+        ReviewPackage(
+            review_id=NOTIFIED_REVIEW_ID,
+            status=ReviewPackageStatus.IN_PREPARATION,
+            jira_ticket_key=JIRA_TICKET_KEY,
+            author_identity=SYNTHETIC_AUTHOR,
+        )
+    )
+    assembled = AssemblyService(
+        repository,
+        FakeSvnAdapter(branches=svn_branches()),
+        FakeJenkinsAdapter(builds=jenkins_builds()),
+    ).assemble(NOTIFIED_REVIEW_ID)
+    return assembled.model_copy(update={"status": ReviewPackageStatus.NOTIFIED})
 
 
 def changed_file(

@@ -13,8 +13,12 @@ import {
 import type { AreaMessages } from "../errors";
 import type { JiraTicket } from "./tickets";
 
+/** "Notified" is set by UC-NOT-notify-reviewers; assessment needs it (design/ass.md). */
 export type ReviewPackageStatus =
-  "In preparation" | "Materials assembled" | "Pending build validation";
+  | "In preparation"
+  | "Materials assembled"
+  | "Pending build validation"
+  | "Notified";
 
 /** Whether an external system answered; `null` means it was not asked yet. */
 export type Evidence = "available" | "unavailable" | null;
@@ -108,6 +112,7 @@ const STATUSES: readonly unknown[] = [
   "In preparation",
   "Materials assembled",
   "Pending build validation",
+  "Notified",
 ];
 const EVIDENCE: readonly unknown[] = ["available", "unavailable", null];
 
