@@ -58,6 +58,14 @@ def finding_data(comment: ReviewComment) -> dict[str, Any]:
     return comment.model_dump(mode="json")
 
 
+def _check_snapshot(current: ReviewComment, version: int) -> None:
+    """The replacement is built from ``current``, so the request must name its
+    version. The store's locked check then compares against that same version, and
+    nothing saved between the read and the write is overwritten (8.2.8)."""
+    if current.version != version:
+        raise FindingStale()
+
+
 class FindingService:
     def __init__(
         self,
@@ -209,6 +217,7 @@ class FindingService:
         current = self._finding(review_id, finding_id)
         if package.status != _OPEN_STATUS:
             raise ReviewNotOpenForAssessment(package.status)
+        _check_snapshot(current, version)
         if current.resolution_status != ResolutionStatus.OPEN:
             raise FindingNotOpen()
         tab = _tab(package, current.platform)
@@ -281,6 +290,7 @@ class FindingService:
         current = self._finding(review_id, finding_id)
         if package.status != _OPEN_STATUS:
             raise ReviewNotOpenForAssessment(package.status)
+        _check_snapshot(current, version)
         try:
             chosen = AuthorPosition(position) if position is not None else None
         except ValueError:

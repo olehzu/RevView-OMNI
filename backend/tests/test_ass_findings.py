@@ -9,7 +9,7 @@ import logging
 import shutil
 import subprocess
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -21,7 +21,7 @@ from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 
 from app.ass.identity import SYNTHETIC_REVIEWER, caller_identity
-from app.ass.models import ResolutionStatus, ReviewComment
+from app.ass.models import AuthorPosition, ResolutionStatus, ReviewComment
 from app.ass.router import get_clock
 from app.cls.router import get_export_settings
 from app.cls.settings import ExportSettings
@@ -556,6 +556,68 @@ def test_a_stale_version_is_refused_and_changes_nothing(world: World):
     assert (finding["description"], finding["version"]) == ("Edited once.", 2)
     assert finding["resolution_status"] == "open"
     assert len(world.events()) == 2
+
+
+def _after_the_read(
+    world: World, monkeypatch: pytest.MonkeyPatch, change: Callable[[], CommentSave]
+) -> None:
+    """Run ``change`` once, after the service has read the finding and before it
+    saves its replacement: the interleaving the locked version check must catch."""
+    read = world.repository.comments
+
+    def read_then_change(review_id: str) -> list[ReviewComment]:
+        found = read(review_id)
+        monkeypatch.setattr(world.repository, "comments", read)
+        assert change() == CommentSave.SAVED
+        return found
+
+    monkeypatch.setattr(world.repository, "comments", read_then_change)
+
+
+def test_an_edit_naming_a_newer_version_cannot_erase_an_author_response(
+    world: World, monkeypatch: pytest.MonkeyPatch
+):
+    """Review of #76: the edit reads F-1 at version 1 and claims version 2; the
+    Author concurs in between, which makes the stored version 2."""
+    _data(_record(world), 201)
+    [stored] = world.repository.comments(REVIEW_ID)
+    concurred = stored.model_copy(
+        update={
+            "resolution_status": ResolutionStatus.CONCURRED,
+            "author_position": AuthorPosition.CONCUR,
+            "author_response_text": "Agreed.",
+            "version": 2,
+        }
+    )
+    _after_the_read(world, monkeypatch, lambda: _edit(world, concurred, 1))
+    _error(
+        _patch(world, "F-1", description="Stale edit.", version=2),
+        409,
+        "FINDING_STALE",
+    )
+    [finding] = _listed(world)
+    assert finding["resolution_status"] == "concurred"
+    assert finding["author_response_text"] == "Agreed."
+    assert (finding["description"], finding["version"]) == (stored.description, 2)
+
+
+def test_a_response_naming_a_newer_version_cannot_undo_an_edit(
+    world: World, monkeypatch: pytest.MonkeyPatch
+):
+    _data(_record(world), 201)
+    [stored] = world.repository.comments(REVIEW_ID)
+    edited = stored.model_copy(update={"description": "Edited.", "version": 2})
+    _after_the_read(world, monkeypatch, lambda: _edit(world, edited, 1))
+    world.as_caller(AUTHOR)
+    _error(
+        _respond(world, "F-1", position="concur", text="Stale.", version=2),
+        409,
+        "FINDING_STALE",
+    )
+    [finding] = _listed(world)
+    assert (finding["description"], finding["version"]) == ("Edited.", 2)
+    assert finding["resolution_status"] == "open"
+    assert finding["author_response_text"] is None
 
 
 # Findings outside "Notified", or after the Author has responded.
