@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from threading import RLock
 
 from app.cls.checklist import ChecklistWriter
+from app.cls.closure_models import ClosureContent
 from app.cls.errors import (
     ExportFileNotFound,
     ExportGenerationFailed,
@@ -180,9 +181,12 @@ class ExportService:
             package, files, f"Export review {review_id} for {package.jira_ticket_key}"
         )
 
-    def generate(self, package: ReviewPackage) -> dict[str, bytes]:
+    def generate(
+        self, package: ReviewPackage, closure: ClosureContent | None = None
+    ) -> dict[str, bytes]:
         """Open both templates (2b), check the required data (3a), and fill both
-        documents (3b), with no SVN call.
+        documents (3b), with no SVN call. With ``closure``, the documents also hold
+        what closure captured (design/cls.md, Closure fields).
 
         Returns:
             The files in commit order: checklist, record, then Diffs in
@@ -203,10 +207,10 @@ class ExportService:
         try:
             files = {
                 checklist: ChecklistWriter(self._svn.repository_link).write(
-                    package, workbook
+                    package, workbook, closure
                 ),
                 record_name(self._prefix, ticket): RecordWriter().write(
-                    package, document, checklist, folder_link, list(diffs)
+                    package, document, checklist, folder_link, list(diffs), closure
                 ),
             }
         except AppError:

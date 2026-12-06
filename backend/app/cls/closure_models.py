@@ -5,12 +5,18 @@ Field names and values are the API contract. The record holds no finding descrip
 comment, or answer: those go only into the committed documents.
 """
 
+from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 
 from pydantic import BaseModel
 
-from app.ass.models import AuthorPosition, ResolutionStatus
+from app.ass.models import (
+    AuthorPosition,
+    ResolutionStatus,
+    ReviewComment,
+    SectionAssessment,
+)
 from app.rev.models import Platform, ReviewPackageStatus
 
 
@@ -59,3 +65,17 @@ class ClosureRecord(BaseModel):
     folder_link: str | None = None
     revision: str | None = None
     files: list[str] | None = None
+
+
+@dataclass(frozen=True)
+class ClosureContent:
+    """What closure writes into the documents beyond export's fields (design/cls.md,
+    Closure fields): the captured outcome, the attempt's time, and the stored
+    assessments and findings."""
+
+    record: ClosureRecord
+    closed_at_utc: datetime
+    """The clock, read once per attempt before generating; Date closed."""
+    assessments: list[SectionAssessment]
+    findings: list[ReviewComment]
+    """Ordered by id."""
