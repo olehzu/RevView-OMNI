@@ -20,6 +20,10 @@ RUN apt-get update \
 COPY backend/pyproject.toml /app/backend/pyproject.toml
 COPY backend/app/ /app/backend/app/
 RUN pip install --no-cache-dir /app/backend
+COPY sandbox/templates/create_templates.py /app/sandbox/templates/create_templates.py
+RUN python /app/sandbox/templates/create_templates.py --out /app/templates
+ENV REVVIEW_CHECKLIST_TEMPLATE=/app/templates/synthetic-review-checklist.xlsx \
+    REVVIEW_RECORD_TEMPLATE=/app/templates/synthetic-review-record.docx
 COPY --from=frontend /build/frontend/dist/ /app/frontend/dist/
 COPY sandbox/svn/create_repo.py /app/sandbox/svn/create_repo.py
 COPY deploy/ /app/deploy/
