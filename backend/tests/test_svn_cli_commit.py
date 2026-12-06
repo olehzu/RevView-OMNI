@@ -136,3 +136,55 @@ def test_the_temporary_files_are_removed_after_the_commit(
     mucc = next(c for c in commands if c[0] == "svnmucc")
     source = mucc[mucc.index("put") + 1]
     assert not svn_cli.Path(source).exists()
+
+
+def test_a_removal_is_an_rm_in_the_same_svnmucc_call(monkeypatch: pytest.MonkeyPatch):
+    """Closure's stale Diffs go in the one commit, before the puts."""
+    commands = _adapter(monkeypatch, 0, "r9 committed\n")
+    adapter = CliSvnAdapter(SvnSettings(url="https://svn.example.invalid/repo"))
+
+    adapter.commit_files(
+        "reviews/SYN-1", {"a.diff": b"x"}, "m", ["SYN-1-beta-tests.diff"]
+    )
+
+    mucc = [c for c in commands if c[0] == "svnmucc"]
+    assert len(mucc) == 1
+    rm = mucc[0].index("rm")
+    assert mucc[0][rm + 1] == "reviews/SYN-1/SYN-1-beta-tests.diff"
+    assert rm < mucc[0].index("put")
+
+
+def test_list_files_keeps_files_and_drops_sub_folders(monkeypatch: pytest.MonkeyPatch):
+    """``svn list`` marks a folder with a trailing slash; only files are listed."""
+
+    def run(command: Sequence[str], **_: Any) -> subprocess.CompletedProcess[str]:
+        """Answer ``svn list`` with two files and a sub-folder."""
+        return subprocess.CompletedProcess(command, 0, "b.diff\nold/\na.xlsx\n", "")
+
+    monkeypatch.setattr(svn_cli.subprocess, "run", run)
+    adapter = CliSvnAdapter(SvnSettings(url="https://svn.example.invalid/repo"))
+
+    assert adapter.list_files("reviews/SYN-1") == ["a.xlsx", "b.diff"]
+
+
+@pytest.mark.parametrize(
+    ("stderr", "expected"),
+    [("svn: E160013: path not found\n", []), ("svn: E730061: no host\n", None)],
+)
+def test_list_files_of_a_missing_folder_is_empty_and_an_outage_unavailable(
+    monkeypatch: pytest.MonkeyPatch, stderr: str, expected: list[str] | None
+):
+    """A missing folder lists nothing; anything else is unavailable (8.2.1)."""
+
+    def run(command: Sequence[str], **_: Any) -> subprocess.CompletedProcess[str]:
+        """Fail ``svn list`` with the scenario's error."""
+        return subprocess.CompletedProcess(command, 1, "", stderr)
+
+    monkeypatch.setattr(svn_cli.subprocess, "run", run)
+    adapter = CliSvnAdapter(SvnSettings(url="https://svn.example.invalid/repo"))
+
+    if expected is None:
+        with pytest.raises(IntegrationUnavailable):
+            adapter.list_files("reviews/SYN-1")
+    else:
+        assert adapter.list_files("reviews/SYN-1") == expected

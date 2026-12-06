@@ -207,3 +207,47 @@ def test_jenkins_adapter_is_read_only():
     public = {name for name in vars(JenkinsAdapter) if not name.startswith("_")}
 
     assert public == {"find_builds"}
+
+
+def test_svn_fake_lists_a_folders_files_and_nothing_for_a_missing_folder():
+    """Closure's listing: the folder's current files; a missing folder is empty."""
+    svn = FakeSvnAdapter(branches={}, folders={"reviews/SYN-1": {"notes.txt": b"n"}})
+    svn.commit_files("reviews/SYN-1", {"a.diff": b"x"}, "m")
+
+    assert svn.list_files("reviews/SYN-1") == ["a.diff", "notes.txt"]
+    assert svn.list_files("reviews/SYN-2") == []
+
+
+def test_svn_fake_removes_in_the_same_commit_and_reads_none_after_it():
+    """A removal is part of the one commit; the file reads as absent from then on."""
+    svn = FakeSvnAdapter(branches={})
+    first = int(
+        svn.commit_files("reviews/SYN-1", {"a.diff": b"x", "b.diff": b"y"}, "m")
+    )
+
+    second = int(svn.commit_files("reviews/SYN-1", {"c.diff": b"z"}, "m", ["a.diff"]))
+
+    assert svn.list_files("reviews/SYN-1") == ["b.diff", "c.diff"]
+    assert svn.commits[-1].removed == ("a.diff",)
+    assert svn.read_file("reviews/SYN-1/a.diff", first) == b"x"
+    assert svn.read_file("reviews/SYN-1/a.diff", second) is None
+
+
+def test_svn_fake_removing_a_file_no_longer_there_fails_and_commits_nothing():
+    """svnmucc fails a removal of a missing path, so the whole commit fails (4a)."""
+    svn = FakeSvnAdapter(branches={})
+    svn.commit_files("reviews/SYN-1", {"a.diff": b"x"}, "m")
+
+    with pytest.raises(IntegrationUnavailable):
+        svn.commit_files("reviews/SYN-1", {"b.diff": b"y"}, "m", ["gone.diff"])
+
+    assert len(svn.commits) == 1
+    assert svn.list_files("reviews/SYN-1") == ["a.diff"]
+
+
+def test_svn_fake_refuses_a_removal_that_leaves_the_folder():
+    """The adapter's own path guard covers removed names too (SI-svn-write)."""
+    svn = FakeSvnAdapter(branches={})
+
+    with pytest.raises(ValueError):
+        svn.commit_files("reviews/SYN-1", {"a.diff": b"x"}, "m", ["../b.diff"])

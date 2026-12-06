@@ -70,6 +70,16 @@ class ChecklistCriteria:
 
 def _items(sheet: Worksheet, platform: Platform) -> list[str]:
     """Read item names from the columns under the merged compliance heading."""
+    return [name for name, _ in item_columns(sheet, platform)]
+
+
+def item_columns(sheet: Worksheet, platform: Platform) -> list[tuple[str, int]]:
+    """Each Checklist Item name, trimmed, with its column number, in template order.
+
+    The one lookup of the items, shared by assessment and by closure's checklist
+    (design/cls.md, Closure fields), so an answer is written under the column it was
+    answered against.
+    """
     where = f"on its {platform.value} tab"
     header_rows = [
         cell.row
@@ -103,7 +113,7 @@ def _items(sheet: Worksheet, platform: Platform) -> list[str]:
         )
     span = spans[0]
 
-    names: list[str] = []
+    columns: list[tuple[str, int]] = []
     for column in range(span.min_col, span.max_col + 1):
         value = sheet.cell(span.max_row + 1, column).value
         name = "" if value is None else str(value).strip()
@@ -111,11 +121,11 @@ def _items(sheet: Worksheet, platform: Platform) -> list[str]:
             raise ReviewTemplateUnavailable.because(
                 f"has an empty Checklist Item {where}"
             )
-        names.append(name)
+        columns.append((name, column))
 
-    folded = [n.casefold() for n in names]
+    folded = [name.casefold() for name, _ in columns]
     if len(set(folded)) != len(folded):
         raise ReviewTemplateUnavailable.because(
             f"has two Checklist Items with the same name {where}"
         )
-    return names
+    return columns

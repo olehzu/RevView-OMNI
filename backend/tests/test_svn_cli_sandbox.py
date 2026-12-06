@@ -159,6 +159,75 @@ def test_read_file_of_a_missing_path_or_revision_returns_none(adapter: CliSvnAda
     assert adapter.read_file(f"{folder}/a.diff", 2**31 - 1) is None
 
 
+def test_list_files_lists_a_folders_files_and_nothing_for_a_missing_one(
+    adapter: CliSvnAdapter,
+):
+    """Closure's listing against real SVN (design/cls.md, stale Diffs)."""
+    folder = "reviews/TKT-1007"
+    assert adapter.list_files(folder) == []
+    adapter.commit_files(folder, {"b.diff": b"1", "a Checklist.xlsx": b"2"}, "m")
+
+    assert adapter.list_files(folder) == ["a Checklist.xlsx", "b.diff"]
+
+
+def test_a_removal_deletes_only_the_named_files_in_the_same_revision(
+    adapter: CliSvnAdapter,
+):
+    """Close, stale Diffs: one Revision removes the stale Diff and writes the rest."""
+    folder = "reviews/TKT-1008"
+    adapter.commit_files(
+        folder,
+        {
+            "TKT-1008-beta-tests.diff": b"old",
+            "TKT-1008-notes-v2.diff": b"n",
+            "notes.txt": b"t",
+        },
+        "earlier",
+    )
+
+    revision = adapter.commit_files(
+        folder,
+        {"TKT-1008-alpha-code.diff": b"new"},
+        "close",
+        ["TKT-1008-beta-tests.diff"],
+    )
+
+    assert adapter.list_files(folder) == [
+        "TKT-1008-alpha-code.diff",
+        "TKT-1008-notes-v2.diff",
+        "notes.txt",
+    ]
+    assert (
+        adapter.read_file(f"{folder}/TKT-1008-beta-tests.diff", int(revision)) is None
+    )
+    assert (
+        adapter.read_file(f"{folder}/TKT-1008-beta-tests.diff", int(revision) - 1)
+        == b"old"
+    )
+
+
+def test_removing_a_file_no_longer_there_fails_and_commits_nothing(
+    adapter: CliSvnAdapter,
+):
+    """The folder changed between the listing and the commit: 4a, nothing written."""
+    folder = "reviews/TKT-1009"
+    before = adapter.commit_files(folder, {"a.diff": b"one"}, "first")
+
+    with pytest.raises(IntegrationUnavailable):
+        adapter.commit_files(folder, {"a.diff": b"two"}, "second", ["gone.diff"])
+
+    assert adapter.list_files(folder) == ["a.diff"]
+    assert (
+        _svn(
+            "info",
+            "--show-item",
+            "last-changed-revision",
+            adapter.repository_link(folder),
+        ).strip()
+        == before
+    )
+
+
 def test_an_unreachable_repository_is_unavailable():
     """Verify that an unreachable repository is unavailable."""
     missing = CliSvnAdapter(

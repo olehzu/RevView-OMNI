@@ -8,6 +8,7 @@ import {
   type ReviewSections,
 } from "../ass/assessment";
 import SectionAssessmentPage from "../ass/SectionAssessmentPage";
+import ClosurePanel from "../cls/ClosurePanel";
 import ExportPanel from "../cls/ExportPanel";
 import { messageFor } from "../errors";
 import {
@@ -248,6 +249,7 @@ function PackageView({
       </button>
 
       <ExportPanel pkg={pkg} busy={busy} onReload={onReload} />
+      <ClosurePanel pkg={pkg} busy={busy} onReload={onReload} />
 
       {pkg.missing.length > 0 && (
         <div className="alert" role="alert">

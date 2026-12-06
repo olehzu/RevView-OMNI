@@ -46,13 +46,25 @@ class SvnAdapter(Protocol):
         SVN call, the same way Changed File links are built (design/cls.md)."""
         ...
 
+    def list_files(self, folder: str) -> list[str]:
+        """The names of the files directly in ``folder``; empty when the folder does
+        not exist. Read only (design/cls.md, closure's stale Diffs). Raises
+        ``IntegrationUnavailable`` when SVN did not answer."""
+        ...
+
     def commit_files(
-        self, folder: str, files: Mapping[str, bytes], message: str
+        self,
+        folder: str,
+        files: Mapping[str, bytes],
+        message: str,
+        remove: Collection[str] = (),
     ) -> str:
         """Put every file, by name, in ``folder`` in one commit and return its Revision.
 
         Creates ``folder`` and its missing parents, and replaces files that already
-        exist. Returns only after SVN confirms the commit (extension 4a2). Raises
+        exist. Deletes each name in ``remove`` from ``folder`` in the same commit; a
+        name that is no longer there fails the whole commit as unavailable (closure,
+        4a). Returns only after SVN confirms the commit (extension 4a2). Raises
         ``IntegrationUnavailable`` when SVN did not answer and ``IntegrationRefused``
         when it refused the write (extension 4a1).
         """
@@ -93,6 +105,7 @@ class FakeCommit:
     files: dict[str, bytes]
     message: str
     revision: str
+    removed: tuple[str, ...] = ()
 
 
 @dataclass
@@ -103,6 +116,8 @@ class FakeSvnAdapter:
     ``fail_on`` raises ``IntegrationUnavailable("SVN")``, as an outage would, and every
     method in ``refuse_on`` raises ``IntegrationRefused("SVN")``. ``calls`` records each
     method called, and ``commits`` each accepted commit, so a test can see what was asked.
+    ``folders`` holds each folder's current files (a test may seed it), so listing and
+    removal can be tested.
     """
 
     branches: Mapping[str, Sequence[SvnChangedFile]]
@@ -112,6 +127,7 @@ class FakeSvnAdapter:
     head_revision: int = 2040
     calls: list[str] = field(default_factory=list)
     commits: list[FakeCommit] = field(default_factory=list)
+    folders: dict[str, dict[str, bytes]] = field(default_factory=dict)
 
     def _answer(self, method: str) -> None:
         """Raise an unavailable error when the simulated SVN operation is down."""
@@ -135,20 +151,38 @@ class FakeSvnAdapter:
         """Build a repository link using the fake's configured link base."""
         return f"{self.link_base}/{quote(path)}"
 
+    def list_files(self, folder: str) -> list[str]:
+        """The folder's current file names, sorted; empty for a missing folder."""
+        self._answer("list_files")
+        return sorted(self.folders.get(folder, {}))
+
     def commit_files(
-        self, folder: str, files: Mapping[str, bytes], message: str
+        self,
+        folder: str,
+        files: Mapping[str, bytes],
+        message: str,
+        remove: Collection[str] = (),
     ) -> str:
-        """Record an atomic synthetic revision or simulate a commit failure."""
-        check_commit_paths(folder, files)
+        """Record an atomic synthetic revision or simulate a commit failure. Removing
+        a name that is not in the folder fails the whole commit, as ``svnmucc rm``
+        does, and changes nothing."""
+        check_commit_paths(folder, [*files, *remove])
         self._answer("commit_files")
+        current = self.folders.get(folder, {})
+        if any(name not in current for name in remove):
+            raise IntegrationUnavailable("SVN")
         self.head_revision += 1
         revision = str(self.head_revision)
-        self.commits.append(FakeCommit(folder, dict(files), message, revision))
+        kept = {n: c for n, c in current.items() if n not in remove}
+        self.folders[folder] = kept | dict(files)
+        self.commits.append(
+            FakeCommit(folder, dict(files), message, revision, tuple(remove))
+        )
         return revision
 
     def read_file(self, path: str, revision: int) -> bytes | None:
         """Answers from ``commits``: the file as the latest commit at or before
-        ``revision`` left it."""
+        ``revision`` left it, or ``None`` once a commit removed it."""
         self._answer("read_file")
         for commit in reversed(self.commits):
             if int(commit.revision) > revision:
@@ -156,4 +190,6 @@ class FakeSvnAdapter:
             for name, content in commit.files.items():
                 if f"{commit.folder}/{name}" == path:
                     return content
+            if any(f"{commit.folder}/{name}" == path for name in commit.removed):
+                return None
         return None

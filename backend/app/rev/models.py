@@ -20,6 +20,11 @@ class ReviewPackageStatus(StrEnum):
     NOTIFIED = "Notified"
     """Spelled as UC-NOT-notify-reviewers spells it. Nothing here moves a package into
     it; until that use case is built, only seeded and test packages hold it (design/ass.md)."""
+    CLOSURE_PENDING = "Closure pending"
+    """The outcome is captured and the review frozen; the evidence is not yet retained
+    in SVN (UC-CLS-close-review step 3, 4a1; design/cls.md)."""
+    CLOSED = "Closed"
+    """SVN confirmed the closure's commit (UC-CLS-close-review step 5, POST-1)."""
 
 
 class Evidence(StrEnum):

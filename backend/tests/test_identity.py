@@ -90,6 +90,8 @@ def auth(
         ("POST", "/api/v1/review-packages/rev-0001/findings"),
         ("PATCH", "/api/v1/review-packages/rev-0001/findings/F-1"),
         ("PUT", "/api/v1/review-packages/rev-0001/findings/F-1/author-response"),
+        ("POST", "/api/v1/review-packages/rev-0001/closure"),
+        ("GET", "/api/v1/review-packages/rev-0001/closure"),
         ("GET", "/api/v1/metrics"),
     ],
 )
@@ -227,6 +229,8 @@ def test_foreign_review_cannot_be_read_or_exported(auth: Any):
         ("POST", "/findings"),
         ("PATCH", "/findings/F-1"),
         ("PUT", "/findings/F-1/author-response"),
+        ("POST", "/closure"),
+        ("GET", "/closure"),
     ]:
         response = client.request(
             method,
