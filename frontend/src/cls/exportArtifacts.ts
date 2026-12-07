@@ -166,3 +166,16 @@ export function downloadMessage(reviewId: string): AreaMessages {
       "SVN did not respond, so the file could not be opened. Try again later.",
   };
 }
+
+/**
+ * Download errors in the closure view: as `downloadMessage`, except that a closed
+ * review cannot be exported again, so a missing file names the closure's
+ * Revision and offers no Export (Error messages table).
+ */
+export function closedDownloadMessage(reviewId: string): AreaMessages {
+  return {
+    ...downloadMessage(reviewId),
+    EXPORT_FILE_NOT_FOUND: () =>
+      "That file is not in SVN at this closure's Revision, so it could not be opened.",
+  };
+}

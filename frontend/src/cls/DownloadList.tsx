@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { messageFor } from "../errors";
-import { downloadFile, downloadMessage } from "./exportArtifacts";
+import { type AreaMessages, messageFor } from "../errors";
+import { downloadFile } from "./exportArtifacts";
 
 /** Saves the file under its name through a temporary object URL. */
 function saveBlob(blob: Blob, name: string) {
@@ -18,17 +18,20 @@ function saveBlob(blob: Blob, name: string) {
 /**
  * The committed files of an export or a closure, each a control that reads the
  * file back from SVN at that Revision and saves it (design/cls.md, download
- * amendment). Everything from the server is rendered as text, never as HTML.
+ * amendment). `messages` maps its errors, so each panel words its own recovery.
+ * Everything from the server is rendered as text, never as HTML.
  */
 function DownloadList({
   reviewId,
   files,
   revision,
+  messages,
   onDownloadingChange,
 }: {
   reviewId: string;
   files: string[];
   revision: string;
+  messages: AreaMessages;
   onDownloadingChange?: (downloading: boolean) => void;
 }) {
   const [downloading, setDownloading] = useState<string | null>(null);
@@ -48,7 +51,7 @@ function DownloadList({
       saveBlob(outcome.data, name);
     } else {
       setError({
-        message: messageFor(outcome.error, downloadMessage(reviewId)),
+        message: messageFor(outcome.error, messages),
         code: outcome.error.code,
       });
     }

@@ -4,6 +4,7 @@ import { type ReviewPackage, safeLink } from "../rev/reviewPackage";
 import DownloadList from "./DownloadList";
 import {
   canExport,
+  downloadMessage,
   type ExportResult,
   exportArtifacts,
   exportMessages,
@@ -92,6 +93,7 @@ function ExportPanel({
             reviewId={pkg.review_id}
             files={result.files}
             revision={result.revision}
+            messages={downloadMessage(pkg.review_id)}
             onDownloadingChange={setDownloading}
           />
         </div>

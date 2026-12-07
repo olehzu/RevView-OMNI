@@ -442,8 +442,9 @@ What the Export panel shows the Author for each code; the code is shown in small
 | `REVIEW_PACKAGE_NOT_FOUND` and the shared codes | As on the review package page (rev.md, Error messages). | As there |
 | `EXPORT_FILE_NOT_FOUND` (download) | That file is not in SVN at this export's Revision. Export again, then open the file. | Nothing more |
 | `SVN_UNAVAILABLE` (download) | SVN did not respond, so the file could not be opened. Try again later. | Nothing more |
+| `EXPORT_FILE_NOT_FOUND` (download, closure view) | That file is not in SVN at this closure's Revision, so it could not be opened. | Nothing more; a closed review cannot be exported again |
 
-These rows live in `src/cls/exportArtifacts.ts`; the shared codes and the fallback stay in the trunk's `src/errors.ts`.
+These rows live in `src/cls/exportArtifacts.ts` (the closure view's row as `closedDownloadMessage`, added 2026-12-06); the shared codes and the fallback stay in the trunk's `src/errors.ts`.
 
 What the Closure panel shows (Spring). These rows live in `src/cls/closeReview.ts`.
 
