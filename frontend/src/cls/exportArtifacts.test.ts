@@ -5,6 +5,7 @@ import { getSession, setSession } from "../auth/session";
 import type { ReviewPackage, ReviewPackageStatus } from "../rev/reviewPackage";
 import {
   canExport,
+  closedDownloadMessage,
   downloadFile,
   downloadMessage,
   type ExportResult,
@@ -244,6 +245,19 @@ describe("downloadFile (step 5)", () => {
       const result = await downloadFile("rev-1001", NAME, "2041", fetchFn);
       expect(result.ok ? null : result.error.code).toBe(API_UNREACHABLE);
     }
+  });
+});
+
+describe("closedDownloadMessage", () => {
+  it("offers no Export for a missing file, since a closed review cannot export", () => {
+    const shown = (code: string) =>
+      messageFor(error(code), closedDownloadMessage("rev-1001"));
+    expect(shown("EXPORT_FILE_NOT_FOUND")).toBe(
+      "That file is not in SVN at this closure's Revision, so it could not be opened.",
+    );
+    expect(shown("SVN_UNAVAILABLE")).toBe(
+      "SVN did not respond, so the file could not be opened. Try again later.",
+    );
   });
 });
 

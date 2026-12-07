@@ -196,6 +196,7 @@ Frontend, under `frontend/`:
     - While "Notified", it shows a **Close review** form with a choice of final status and a disposition field. The panel reads the section list and findings from ass.md's routes and shows the disposition field when any finding is open or disputed. It also lists the sections that still block closure, as a convenience (section 8.2.5). It sends `seen` from the same section list and findings it shows.
     - While "Closure pending", it shows the captured outcome and a **Retry closing** button that sends no body.
     - Once "Closed", it is the closure view (specification section 8.1): the final status, disposition, closer, date closed in Central Time, every finding with its status, and the SVN folder link, Revision, and files.
+    - Each file in the closure view downloads exactly as in the export result, at the closure's Revision: the route only allows the package's export file names, and closure commits under those names. The file list and its download control are one shared component, `src/cls/DownloadList.tsx`, used by both panels (added 2026-12-06, after the deployed demo showed the closed files could not otherwise be opened).
   - Tests: `src/cls/closeReview.test.ts` (new).
 
 **Dependencies,** confirmed by Oleh Zubariev on 2026-12-04 as the charter requires: `openpyxl` (Excel), `python-docx` (Word), and `svnmucc`; and `tzdata`, Windows only (`sys_platform == "win32"`), so `ZoneInfo("America/Chicago")` works where the system has no time zone database (confirmed by Oleh Zubariev, added during the build). `svnmucc` ships with the Subversion command-line client the SVN adapter already needs. `/implement` pins exact versions in `backend/pyproject.toml`. Nothing else is added.
@@ -441,8 +442,9 @@ What the Export panel shows the Author for each code; the code is shown in small
 | `REVIEW_PACKAGE_NOT_FOUND` and the shared codes | As on the review package page (rev.md, Error messages). | As there |
 | `EXPORT_FILE_NOT_FOUND` (download) | That file is not in SVN at this export's Revision. Export again, then open the file. | Nothing more |
 | `SVN_UNAVAILABLE` (download) | SVN did not respond, so the file could not be opened. Try again later. | Nothing more |
+| `EXPORT_FILE_NOT_FOUND` (download, closure view) | That file is not in SVN at this closure's Revision, so it could not be opened. | Nothing more; a closed review cannot be exported again |
 
-These rows live in `src/cls/exportArtifacts.ts`; the shared codes and the fallback stay in the trunk's `src/errors.ts`.
+These rows live in `src/cls/exportArtifacts.ts` (the closure view's row as `closedDownloadMessage`, added 2026-12-06); the shared codes and the fallback stay in the trunk's `src/errors.ts`.
 
 What the Closure panel shows (Spring). These rows live in `src/cls/closeReview.ts`.
 
@@ -707,7 +709,7 @@ _[One row per flow: the main success scenario and **every** extension this docum
 | Close, plain export after closure | integration | Exporting a "Closure pending" or "Closed" package gives `409 REVIEW_PACKAGE_NOT_EXPORTABLE`; no commit |
 | Close, roles | integration, when `SEC-authenticated-access` lands | A Reviewer or a non-participant gets `403` on POST; a non-participant gets `403` on GET |
 | Page: Closure panel | unit (Vitest) | `canClose` is true only for "Notified" and "Closure pending". The disposition field is required when a finding is `open` or `disputed`, and `pass` is not offered then. `messageFor` gives each closure Error messages row |
-| `UC-CLS-close-review` verification | manual, end to end | In the sandbox with the synthetic templates, assess ass.md's seeded "Notified" package, record one finding and dispute it, then close it as `closed-with-findings`. Open both files from the committed Revision and see the answers, outcome, disposition, and finding statuses. Recorded in the pull request |
+| `UC-CLS-close-review` verification | manual, end to end | In the sandbox with the synthetic templates, assess ass.md's seeded "Notified" package, record one finding and dispute it, then close it as `closed-with-findings`. Open both files from the committed Revision, on the deployed demo through the closure view's download controls, and see the answers, outcome, disposition, and finding statuses. Recorded in the pull request |
 
 ## Changes to the architecture-of-record
 

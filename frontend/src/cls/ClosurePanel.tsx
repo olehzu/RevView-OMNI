@@ -8,6 +8,8 @@ import {
 import type { Finding } from "../ass/findings";
 import { messageFor } from "../errors";
 import { type ReviewPackage, safeLink } from "../rev/reviewPackage";
+import DownloadList from "./DownloadList";
+import { closedDownloadMessage } from "./exportArtifacts";
 import {
   afterClosureError,
   blockingSections,
@@ -304,14 +306,13 @@ function ClosureView({ record }: { record: ClosureRecord }) {
           ))}
         </ul>
       )}
-      {record.files !== null && (
-        <ul>
-          {record.files.map((name) => (
-            <li key={name}>
-              <code>{name}</code>
-            </li>
-          ))}
-        </ul>
+      {record.files !== null && record.revision !== null && (
+        <DownloadList
+          reviewId={record.review_id}
+          files={record.files}
+          revision={record.revision}
+          messages={closedDownloadMessage(record.review_id)}
+        />
       )}
     </div>
   );
