@@ -1,28 +1,14 @@
 import { useState } from "react";
 import { messageFor } from "../errors";
 import { type ReviewPackage, safeLink } from "../rev/reviewPackage";
+import DownloadList from "./DownloadList";
 import {
   canExport,
-  downloadFile,
-  downloadMessage,
   type ExportResult,
   exportArtifacts,
   exportMessages,
   reloadAfterExportError,
 } from "./exportArtifacts";
-
-/** Saves the file under its name through a temporary object URL. */
-function saveBlob(blob: Blob, name: string) {
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = name;
-  document.body.append(anchor);
-  anchor.click();
-  anchor.remove();
-  // Revoked after the click has started the download, not in the same tick.
-  setTimeout(() => URL.revokeObjectURL(url), 0);
-}
 
 /**
  * Export to SVN (UC-CLS-export-review-artifacts; design/cls.md). The button is
@@ -43,38 +29,15 @@ function ExportPanel({
   const [error, setError] = useState<{ message: string; code: string } | null>(
     null,
   );
-  const [downloading, setDownloading] = useState<string | null>(null);
-  const [downloadError, setDownloadError] = useState<{
-    message: string;
-    code: string;
-  } | null>(null);
-
-  async function runDownload(name: string, revision: string) {
-    if (downloading !== null) {
-      return;
-    }
-    setDownloading(name);
-    setDownloadError(null);
-    const outcome = await downloadFile(pkg.review_id, name, revision);
-    if (outcome.ok) {
-      saveBlob(outcome.data, name);
-    } else {
-      setDownloadError({
-        message: messageFor(outcome.error, downloadMessage(pkg.review_id)),
-        code: outcome.error.code,
-      });
-    }
-    setDownloading(null);
-  }
+  const [downloading, setDownloading] = useState(false);
 
   async function runExport() {
-    if (busy || exporting || downloading !== null || !canExport(pkg)) {
+    if (busy || exporting || downloading || !canExport(pkg)) {
       return;
     }
     setExporting(true);
     setError(null);
     setResult(null);
-    setDownloadError(null);
     const outcome = await exportArtifacts(pkg.review_id);
     if (outcome.ok) {
       setResult(outcome.data);
@@ -96,7 +59,7 @@ function ExportPanel({
       <button
         type="button"
         onClick={() => void runExport()}
-        disabled={busy || exporting || downloading !== null || !canExport(pkg)}
+        disabled={busy || exporting || downloading || !canExport(pkg)}
       >
         {exporting ? "Exporting…" : "Export to SVN"}
       </button>
@@ -125,27 +88,12 @@ function ExportPanel({
             <dt>Revision</dt>
             <dd>{result.revision}</dd>
           </dl>
-          <ul>
-            {result.files.map((name) => (
-              <li key={name}>
-                <button
-                  type="button"
-                  onClick={() => void runDownload(name, result.revision)}
-                  disabled={downloading !== null}
-                  title={`Download ${name} at Revision ${result.revision}`}
-                >
-                  <code>{name}</code>
-                </button>
-                {downloading === name && <span> Downloading…</span>}
-              </li>
-            ))}
-          </ul>
-          {downloadError && (
-            <div className="error" role="alert">
-              <p>{downloadError.message}</p>
-              <small>{downloadError.code}</small>
-            </div>
-          )}
+          <DownloadList
+            reviewId={pkg.review_id}
+            files={result.files}
+            revision={result.revision}
+            onDownloadingChange={setDownloading}
+          />
         </div>
       )}
     </section>
